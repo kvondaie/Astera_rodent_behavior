@@ -25,6 +25,10 @@ SideSequence=2   # target port: 0 = random, 1 = blocks, 2 = anti-bias
 AntiBiasMaxP=0.67   # anti-bias never above this for one side; 1 = no cap
 CorrectionMs=20   # after wrong: target still pays this if licked in time; 0 = off
 CorrectionWindowSeconds=5
+RescueAfterSameSide=6   # this many choices in a row on one port -> trials on the other port; 0 = off
+RescueCorrect=2   # right answers there that end the rescue
+RescueMaxTrials=10   # longest rescue
+StopAfterMisses=5   # misses in a row that finish the session; 0 = off
 StepParam=   # setting changed by the automatic steps; empty = off
 StepValues=   # comma-separated values, in order
 StepIndex=0   # value in use (0 = first)

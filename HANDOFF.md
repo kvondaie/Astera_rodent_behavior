@@ -153,3 +153,8 @@ Both spouts are dry at the choice. With `Drop2Ms` = 0 it is the 2AFC (one drink,
 - Outcomes: Correct, Wrong, Miss, FirstOnly (ReportBoth), DrinkMiss (a drop not drunk in
   `DrinkWindowSeconds`; the same trial is repeated so the leftover drop stays on the right port).
 - A4440 curriculum (2026-11-25): first try (drink step required, uncapped anti-bias) failed: she went right on every choice. Stage 1 is now 2AFC-like: DrinkLicks 0, CorrectionMs 20 (target still pays a small drop after a wrong choice), AntiBiasMaxP 0.67, steps off. Once she is above 75% on both sides, bring back DrinkLicks, then raise Drop2Ms in steps.
+- Safety rules in the task (2026-11-25): `RescueAfterSameSide` (A4440: 6) choices in a row on one port switch
+  the target to the other port until `RescueCorrect` (2) right there, at most `RescueMaxTrials` (10);
+  `StopAfterMisses` (5) misses in a row finish the session. Per-lick event log `order_events_<ID>_<time>.csv`;
+  Claude watches it with a per-second watcher that wakes it on 10 licks on the wrong spout, 3 wrong in a row,
+  5 same-side choices, < 4/10 right, a drink miss, a guard firing, 30 s without licks, or every 2 min.

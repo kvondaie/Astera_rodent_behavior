@@ -25,6 +25,11 @@
 //   The target port is picked like the 2AFC sample side (Random with max repeats / Blocks / Anti-bias).
 //   AntiBiasMaxP caps how lopsided anti-bias can get (its stuck-side rule included).
 //
+// Safety rules (act at once, no one needs to be watching): RescueAfterSameSide first choices in a row on one
+// port -> target the other port until RescueCorrect right there (at most RescueMaxTrials); StopAfterMisses
+// misses / drink misses in a row -> finish the session. Every lick and task event is written to
+// order_events_<ID>_<time>.csv (PcTime, HarpSeconds, Trial, Event, Port, Phase, Target) for live watching.
+//
 // Automatic steps: StepParam names one numeric setting (e.g. Drop2Ms) and StepValues a comma list
 // ("2,4,6,10,14,20"). StepIndex is the current value. After StepTrials answered trials at a step,
 // if accuracy >= StepUpAt and each side >= StepMinSide, the next value is used; below StepDownAt
@@ -100,6 +105,10 @@ public class OrderTask
         StepMinSide = 0.6;
         StepDownAt = 0;
         CorrectionMs = 0;
+        RescueAfterSameSide = 0;
+        RescueCorrect = 2;
+        RescueMaxTrials = 10;
+        StopAfterMisses = 0;
         CorrectionWindowSeconds = 5;
         AntiBiasMaxP = 1;
         ControlFile = @"control\order_control.txt";
@@ -162,6 +171,14 @@ public class OrderTask
     public TwoAfcTask.SideSequenceMode SideSequence { get; set; }
     [Category("Trials")] [Description("Anti-bias never makes one side more likely than this (also caps its stuck-side rule). 1 = no cap.")]
     public double AntiBiasMaxP { get; set; }
+    [Category("Safety")] [Description("If this many first choices in a row are on one port, the next trials target the other port (see RescueCorrect). 0 = off.")]
+    public int RescueAfterSameSide { get; set; }
+    [Category("Safety")] [Description("Right answers on the rescue port that end a rescue.")]
+    public int RescueCorrect { get; set; }
+    [Category("Safety")] [Description("Longest rescue (answered trials).")]
+    public int RescueMaxTrials { get; set; }
+    [Category("Safety")] [Description("Misses / drink misses in a row that finish the session. 0 = off.")]
+    public int StopAfterMisses { get; set; }
 
     [Category("Choice")] [Description("After a wrong choice the spout stays out and the target pays this (ms) if licked within CorrectionWindowSeconds. 0 = off.")]
     public int CorrectionMs { get; set; }
@@ -225,6 +242,10 @@ public class OrderTask
         readonly Random random = new Random();
         System.Threading.Timer controlTimer;
         StreamWriter log;
+        StreamWriter events;                    // one row per lick and per task event
+        string eventsPath = "";
+        readonly List<int> recentChoices = new List<int>();   // first choice of each answered trial
+        int rescueSide = -1, rescueLeft, rescueTrials, missRun;
         string logMouse, logPath = "";
         string mouseId = "";
         readonly List<TrialResult> results = new List<TrialResult>();
@@ -317,6 +338,10 @@ public class OrderTask
                 case "MaxRepeats": ok = i >= 1; if (ok) p.MaxRepeats = i; break;
                 case "SideSequence": ok = i >= 0 && i <= 2; if (ok) p.SideSequence = (TwoAfcTask.SideSequenceMode)i; break;
                 case "AntiBiasMaxP": ok = v >= 0.5 && v <= 1; if (ok) p.AntiBiasMaxP = v; break;
+                case "RescueAfterSameSide": ok = i >= 0; if (ok) p.RescueAfterSameSide = i; break;
+                case "RescueCorrect": ok = i >= 1; if (ok) p.RescueCorrect = i; break;
+                case "RescueMaxTrials": ok = i >= 1; if (ok) p.RescueMaxTrials = i; break;
+                case "StopAfterMisses": ok = i >= 0; if (ok) p.StopAfterMisses = i; break;
                 case "CorrectionMs": ok = i >= 0 && i <= 1000; if (ok) p.CorrectionMs = i; break;
                 case "CorrectionWindowSeconds": ok = v >= 0; if (ok) p.CorrectionWindowSeconds = v; break;
                 case "StepIndex": ok = i >= 0; if (ok) p.StepIndex = i; break;
@@ -395,6 +420,10 @@ public class OrderTask
                     "AntiBiasMaxP=" + p.AntiBiasMaxP.ToString(ci) + "   # anti-bias never above this for one side; 1 = no cap",
                     "CorrectionMs=" + p.CorrectionMs.ToString(ci) + "   # after wrong: target still pays this if licked in time; 0 = off",
                     "CorrectionWindowSeconds=" + p.CorrectionWindowSeconds.ToString(ci),
+                    "RescueAfterSameSide=" + p.RescueAfterSameSide.ToString(ci) + "   # this many choices in a row on one port -> trials on the other port; 0 = off",
+                    "RescueCorrect=" + p.RescueCorrect.ToString(ci) + "   # right answers there that end the rescue",
+                    "RescueMaxTrials=" + p.RescueMaxTrials.ToString(ci) + "   # longest rescue",
+                    "StopAfterMisses=" + p.StopAfterMisses.ToString(ci) + "   # misses in a row that finish the session; 0 = off",
                     "StepParam=" + p.StepParam + "   # setting changed by the automatic steps; empty = off",
                     "StepValues=" + p.StepValues + "   # comma-separated values, in order",
                     "StepIndex=" + p.StepIndex.ToString(ci) + "   # value in use (0 = first)",
@@ -646,6 +675,8 @@ public class OrderTask
                     string.Format(ci, "Correct={0} FirstOnly={1} Wrong={2} Miss={3} DrinkMiss={4}", nCorrect, nFirstOnly, nWrong, nMiss, nDrinkMiss),
                     "Last20=" + Recent20(),
                     "Step=" + (StepsOn ? string.Format(ci, "{0} index {1} = {2} ({3} answered at this step)", p.StepParam, p.StepIndex, StepValueText(), stepCorrect.Count) : "off"),
+                    "Rescue=" + (rescueSide >= 0 ? PortNames[rescueSide] + " (" + rescueLeft + " right still needed)" : "none"),
+                    "Events=" + eventsPath,
                     "TrialLog=" + logPath,
                     "Settings=" + (mouseId.Length > 0 ? SettingsPath : ""),
                     "LastTrial=" + lastTrialText
@@ -667,6 +698,11 @@ public class OrderTask
                 Path.GetFileNameWithoutExtension(name) + "_" + id + DateTime.Now.ToString("_yyyy-MM-dd_HH-mm-ss") + Path.GetExtension(name));
             log = new StreamWriter(logPath);
             logMouse = id;
+            if (events != null) events.Dispose();
+            eventsPath = Path.Combine(Path.GetDirectoryName(logPath), Path.GetFileName(logPath).Replace("trials", "events"));
+            events = new StreamWriter(eventsPath);
+            events.WriteLine("PcTime,HarpSeconds,Trial,Event,Port,Phase,Target");
+            events.Flush();
             log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP");
             log.Flush();
         }
@@ -682,6 +718,7 @@ public class OrderTask
                 trial = 0; nCorrect = nFirstOnly = nWrong = nMiss = nDrinkMiss = 0; licksL = licksR = 0;
                 lastSide = -1; runLength = 0; lastTrialText = ""; repeatPending = false;
                 results.Clear(); histSides.Clear(); histOutcomes.Clear(); stepSides.Clear(); stepCorrect.Clear();
+                recentChoices.Clear(); rescueSide = -1; rescueLeft = rescueTrials = missRun = 0;
                 if (id.Length > 0)
                 {
                     ApplyDefaults();
@@ -821,6 +858,7 @@ public class OrderTask
                 state = "Stopped";
                 if (boardReady) Retract();
                 ControlLog("stop after trial " + trial);
+                Event("stop", -1, double.NaN);
                 WriteStatus();
                 UpdateWindow();
             }
@@ -891,6 +929,7 @@ public class OrderTask
 
         void Lick(int port, double harpSeconds)
         {
+            Event("lick", port, harpSeconds);
             int bin = LickBin(phase);
             if (bin >= 0) phaseLicks[bin, port]++;
             switch (phase)
@@ -925,6 +964,7 @@ public class OrderTask
                 case PhaseCorrection:
                     if (port != target) return;
                     Valve(target, p.CorrectionMs);
+                    Event("correction-drop", target, double.NaN);
                     corrected = true;
                     correctionSec = (DateTime.Now - wrongTime).TotalSeconds;
                     phase = PhaseOther;
@@ -958,6 +998,7 @@ public class OrderTask
                 if (port == target)
                 {
                     Valve(target, p.RewardMs);
+                    Event("reward", target, double.NaN);
                     if (p.ReportBoth && twoDrinks)
                     {
                         phase = PhaseItem2;
@@ -1001,6 +1042,7 @@ public class OrderTask
                 item2 = port;
                 item2Sec = (DateTime.Now - rewardTime).TotalSeconds;
                 Valve(port, p.Reward2Ms);
+                Event("reward2", port, double.NaN);
                 phase = PhaseOther;
                 nCorrect++;
                 state = "Consume";
@@ -1051,6 +1093,12 @@ public class OrderTask
             int max = Math.Max(1, p.MaxRepeats);
             int side;
             sidePLeft = double.NaN; sideReason = "";
+            if (rescueSide >= 0)
+            {
+                sideReason = "rescue";
+                if (rescueSide == lastSide) runLength++; else { lastSide = rescueSide; runLength = 1; }
+                return rescueSide;
+            }
             if (p.SideSequence == TwoAfcTask.SideSequenceMode.AntiBias)
             {
                 double pl; string why;
@@ -1079,6 +1127,7 @@ public class OrderTask
         {
             if (p.Drop1Ms > 0) { Valve(first, p.Drop1Ms); drop1Given = p.Drop1Ms; }
             drop1Time = DateTime.Now;
+            Event("drop1", first, double.NaN);
             state = "Drop 1 on " + PortNames[first];
             UpdateWindow();
             After(p.Drop1LeadSeconds, ExtendForDrink1);
@@ -1089,6 +1138,7 @@ public class OrderTask
             phase = PhaseDrink1;
             drinkCount = 0;
             Extend();
+            Event("extend", -1, double.NaN);
             if (p.DrinkLicks <= 0)
             {
                 // no licks needed: the spout just stays out with the drop (like the 2AFC sample)
@@ -1111,6 +1161,7 @@ public class OrderTask
             Valve(second, p.Drop2Ms);
             drop2Given = p.Drop2Ms;
             drop2Time = DateTime.Now;
+            Event("drop2", second, double.NaN);
             if (p.DrinkLicks <= 0)
             {
                 phase = PhaseGap2;
@@ -1149,6 +1200,7 @@ public class OrderTask
         {
             phase = PhaseDelay;
             Retract();
+            Event("retract", -1, double.NaN);
             state = "Delay";
             UpdateWindow();
             delayUsed = p.DelaySeconds;
@@ -1161,6 +1213,7 @@ public class OrderTask
             runPort = -1; runCount = 0;
             choiceStart = DateTime.Now;
             Extend();
+            Event("choice-extend", -1, double.NaN);
             state = "Choice - target " + PortNames[target];
             UpdateWindow();
             After(p.ChoiceWindowSeconds, ChoiceMiss);
@@ -1184,6 +1237,45 @@ public class OrderTask
             GoPreTrial();   // retracts
         }
 
+        // Safety rules that act at once, without waiting for anyone watching.
+        void Guardrails(int outcome)
+        {
+            // Disengaged: StopAfterMisses misses / drink misses in a row -> finish the session.
+            if (outcome == OutcomeMiss || outcome == OutcomeDrinkMiss) missRun++; else missRun = 0;
+            if (p.StopAfterMisses > 0 && missRun >= p.StopAfterMisses && !finishRequested)
+            {
+                finishRequested = true;
+                ControlLog("guard: " + missRun + " misses in a row - finishing the session");
+            }
+            bool answered = outcome == OutcomeCorrect || outcome == OutcomeFirstOnly || outcome == OutcomeWrong;
+            if (!answered) return;
+            recentChoices.Add(choice);
+            // A rescue in progress: count right answers on the rescue side.
+            if (rescueSide >= 0)
+            {
+                rescueTrials++;
+                if (target == rescueSide && outcome != OutcomeWrong) rescueLeft--;
+                if (rescueLeft <= 0 || rescueTrials >= Math.Max(1, p.RescueMaxTrials))
+                {
+                    ControlLog(string.Format(CultureInfo.InvariantCulture, "guard: rescue on {0} ended after {1} trials ({2})",
+                        PortNames[rescueSide], rescueTrials, rescueLeft <= 0 ? "done" : "limit"));
+                    rescueSide = -1;
+                    recentChoices.Clear();
+                }
+                return;
+            }
+            // Stuck on one side: the last RescueAfterSameSide choices all on one port -> trials on the other port.
+            int n = p.RescueAfterSameSide;
+            if (n <= 0 || recentChoices.Count < n) return;
+            int c = recentChoices[recentChoices.Count - 1];
+            for (int i = recentChoices.Count - n; i < recentChoices.Count; i++) if (recentChoices[i] != c) return;
+            rescueSide = 1 - c;
+            rescueLeft = Math.Max(1, p.RescueCorrect);
+            rescueTrials = 0;
+            ControlLog(string.Format(CultureInfo.InvariantCulture, "guard: last {0} choices all {1} - rescue: {2} trials until {3} right there",
+                n, PortNames[c], PortNames[rescueSide], rescueLeft));
+        }
+
         void EndTrial(int outcome, string name)
         {
             results.Add(new TrialResult { Trial = trial, Target = target, Outcome = outcome });
@@ -1193,6 +1285,8 @@ public class OrderTask
                 histOutcomes.Add(outcome == OutcomeMiss ? 2 : outcome == OutcomeWrong ? 1 : 0);
             }
             WriteTrial(name);
+            Event("end-" + name, choice, double.NaN);
+            Guardrails(outcome);
             var ci = CultureInfo.InvariantCulture;
             lastTrialText = string.Format(ci, "Last trial {0} (target {1}): {2}   |   choice {3}   |   licks drink1 L{4} R{5}, drink2 L{6} R{7}, delay L{8} R{9}, choice L{10} R{11}",
                 Sequence(), PortNames[target], name, choice < 0 ? "-" : PortNames[choice],
@@ -1206,6 +1300,20 @@ public class OrderTask
             }
             WriteStatus();
             UpdateWindow();
+        }
+
+        static readonly string[] PhaseNames = { "other", "drink1", "gap1", "drink2", "gap2", "delay", "choice", "item2", "correction" };
+
+        void Event(string what, int port, double harpSeconds)
+        {
+            if (events == null) return;
+            var ci = CultureInfo.InvariantCulture;
+            events.WriteLine(string.Join(",", new[]
+            {
+                DateTime.Now.ToString("HH:mm:ss.fff", ci), Num(harpSeconds, "0.000000"), trial.ToString(ci), what,
+                port < 0 ? "" : PortNames[port], PhaseNames[Math.Max(0, Math.Min(PhaseNames.Length - 1, phase))], target < 0 ? "" : PortNames[target]
+            }));
+            events.Flush();
         }
 
         static string Num(double v, string fmt)
@@ -1366,6 +1474,7 @@ public class OrderTask
                 disposed = true;
                 timer.Dispose();
                 if (controlTimer != null) controlTimer.Dispose();
+                if (events != null) events.Dispose();
                 if (log != null) log.Dispose();
             }
             if (window != null) window.CloseFromTask();
