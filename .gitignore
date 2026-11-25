@@ -19,3 +19,6 @@ obj/
 # Large reference / scratch files
 *.pdf
 mice/test*.txt
+
+# Remote-control files written while a task runs (OrderTask)
+control/

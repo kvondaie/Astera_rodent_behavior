@@ -1,0 +1,31 @@
+RetractedPosition=1650
+ExtendedPosition=1900
+YPosition=1120   # medial-lateral motor (DO3)
+PreTrialSeconds=1.6   # retracted before drop 1
+Drop1Ms=20   # drink 1 (first port)
+Drop2Ms=0   # drink 2 (other port); 0 = one drink (2AFC)
+Drop1LeadSeconds=0.6   # drop 1 -> spout extends
+DrinkLicks=2   # licks that count as drinking a drop
+DrinkWindowSeconds=15   # time to drink each drop; else DrinkMiss (repeated)
+GapSeconds=1   # drink 1 done -> drop 2
+AfterDrinkSeconds=1.5   # last drink done -> spout retracts
+DelaySeconds=0.3   # retracted before the choice
+ChoiceWindowSeconds=15
+LicksToChoose=1
+TargetRule=0   # 0 = port drunk first is right, 1 = port drunk last
+RewardMs=80
+ReportBoth=0   # 1 = after a right choice, the other port pays Reward2Ms
+Reward2Ms=40
+Licks2ToChoose=1
+Item2WindowSeconds=2
+ConsumeSeconds=2   # drink time after the reward
+TimeoutSeconds=2   # after wrong / miss / drink miss
+MaxRepeats=3
+SideSequence=2   # target port: 0 = random, 1 = blocks, 2 = anti-bias
+StepParam=Drop2Ms   # setting changed by the automatic steps; empty = off
+StepValues=0,4,6,8,12,16,20   # comma-separated values, in order
+StepIndex=0   # value in use (0 = first)
+StepTrials=40   # answered trials before a step can change
+StepUpAt=0.75   # accuracy to move up
+StepMinSide=0.65   # each side at least this to move up
+StepDownAt=0.55   # accuracy to move back down; 0 = never

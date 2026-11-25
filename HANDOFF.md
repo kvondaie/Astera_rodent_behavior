@@ -132,3 +132,25 @@ node instead does NOT update live, because Bonsai bakes node values at Start).
 - [ ] If you relocate the project folder, keep the files together (`.bonsai` ×3,
       `README.md`, `HANDOFF.md`) and update any absolute paths you may add later.
 - [ ] Re-point any personal-account-specific settings/integrations to Astera as needed.
+
+## 11. Order task (`task_order.bonsai`, `Extensions/OrderTask.cs`; branch `order-task`)
+
+A sequence task built so that only the ORDER of two drops can solve it. The mouse drinks drop 1
+on one port, then (if `Drop2Ms` > 0) drop 2 on the other port; the spout retracts for
+`DelaySeconds` and comes back; the right answer is the port drunk first (`TargetRule` 0) or last (1).
+Both spouts are dry at the choice. With `Drop2Ms` = 0 it is the 2AFC (one drink, go back to it).
+
+- Settings per mouse: `mice/<ID>_order.txt`. Logs: `order_trials_<ID>_<time>.csv`, `order_licks*.csv`, `order_video*`.
+- **Automatic steps:** `StepParam` + `StepValues` (e.g. `Drop2Ms`, `0,4,6,8,12,16,20`). After `StepTrials`
+  answered trials at ≥ `StepUpAt` (and each side ≥ `StepMinSide`) the next value is used; below
+  `StepDownAt` the previous one. Changes are saved to the mouse file and written to the control log.
+- **Remote control** (so Claude can run it without clicking the window): write commands to
+  `control/order_control.txt` (write a temp file, then rename). Read every second, then deleted.
+  `mouse A4440`, `start`, `stop`, `finish` (stop after this trial), `set Key=Value`, `water L 20`,
+  `weights 24.1 23.5`, `status`. Results: `control/order_control_log.txt`; live summary:
+  `control/order_status.txt`. Editing `mice/<ID>_order.txt` while running is also picked up at the
+  next trial.
+- Outcomes: Correct, Wrong, Miss, FirstOnly (ReportBoth), DrinkMiss (a drop not drunk in
+  `DrinkWindowSeconds`; the same trial is repeated so the leftover drop stays on the right port).
+- A4440 curriculum (2026-11-25): stage 1 = one drink, 0.3 s delay; steps raise drop 2 from 0 to 20 ms
+  at ≥ 75% over 40 trials. Next: lengthen the delay, mix gaps, then `ReportBoth`.
