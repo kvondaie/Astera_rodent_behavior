@@ -152,5 +152,4 @@ Both spouts are dry at the choice. With `Drop2Ms` = 0 it is the 2AFC (one drink,
   next trial.
 - Outcomes: Correct, Wrong, Miss, FirstOnly (ReportBoth), DrinkMiss (a drop not drunk in
   `DrinkWindowSeconds`; the same trial is repeated so the leftover drop stays on the right port).
-- A4440 curriculum (2026-11-25): stage 1 = one drink, 0.3 s delay; steps raise drop 2 from 0 to 20 ms
-  at ≥ 75% over 40 trials. Next: lengthen the delay, mix gaps, then `ReportBoth`.
+- A4440 curriculum (2026-11-25): first try (drink step required, uncapped anti-bias) failed: she went right on every choice. Stage 1 is now 2AFC-like: DrinkLicks 0, CorrectionMs 20 (target still pays a small drop after a wrong choice), AntiBiasMaxP 0.67, steps off. Once she is above 75% on both sides, bring back DrinkLicks, then raise Drop2Ms in steps.

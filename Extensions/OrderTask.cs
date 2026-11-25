@@ -12,14 +12,18 @@
 //   Drink 2  : (Drop2Ms > 0) GapSeconds after drink 1 is done, drop 2 on the other port; the mouse must
 //              lick it DrinkLicks times within DrinkWindowSeconds.
 //              A drop not drunk in time = "DrinkMiss": retract, timeout, and the same trial is repeated.
+//              DrinkLicks = 0: no licks needed, the spout just stays out with the drop (like the 2AFC sample).
 //   Delay    : AfterDrinkSeconds after the last drink, the spout retracts for DelaySeconds.
 //   Choice   : spout extends. LicksToChoose licks in a row on one port choose it.
 //              target -> RewardMs there ("Correct"), ConsumeSeconds, next trial.
 //                 With ReportBoth (and two drinks) the other port must then be chosen within
 //                 Item2WindowSeconds -> Reward2Ms ("Correct"); otherwise "FirstOnly".
-//              other port -> no water ("Wrong"), retract, TimeoutSeconds.
+//              other port -> no water ("Wrong"), retract, TimeoutSeconds. With CorrectionMs > 0 the spout
+//                 stays out and the target still pays CorrectionMs if licked within CorrectionWindowSeconds
+//                 (still logged "Wrong", Corrected = 1).
 //              nothing in ChoiceWindowSeconds -> "Miss", same as wrong.
 //   The target port is picked like the 2AFC sample side (Random with max repeats / Blocks / Anti-bias).
+//   AntiBiasMaxP caps how lopsided anti-bias can get (its stuck-side rule included).
 //
 // Automatic steps: StepParam names one numeric setting (e.g. Drop2Ms) and StepValues a comma list
 // ("2,4,6,10,14,20"). StepIndex is the current value. After StepTrials answered trials at a step,
@@ -95,6 +99,9 @@ public class OrderTask
         StepUpAt = 0.75;
         StepMinSide = 0.6;
         StepDownAt = 0;
+        CorrectionMs = 0;
+        CorrectionWindowSeconds = 5;
+        AntiBiasMaxP = 1;
         ControlFile = @"control\order_control.txt";
         SaveVideo = true;
         TrialLogFile = "order_trials.csv";
@@ -153,6 +160,13 @@ public class OrderTask
     public int MaxRepeats { get; set; }
     [Category("Trials")] [Description("How the target port is picked.")]
     public TwoAfcTask.SideSequenceMode SideSequence { get; set; }
+    [Category("Trials")] [Description("Anti-bias never makes one side more likely than this (also caps its stuck-side rule). 1 = no cap.")]
+    public double AntiBiasMaxP { get; set; }
+
+    [Category("Choice")] [Description("After a wrong choice the spout stays out and the target pays this (ms) if licked within CorrectionWindowSeconds. 0 = off.")]
+    public int CorrectionMs { get; set; }
+    [Category("Choice")] [Description("Seconds after a wrong choice to collect the correction drop.")]
+    public double CorrectionWindowSeconds { get; set; }
 
     [Category("Steps")] [Description("Setting changed by the automatic steps (e.g. Drop2Ms). Empty = off.")]
     public string StepParam { get; set; }
@@ -201,7 +215,7 @@ public class OrderTask
         const int Left = 0, Right = 1;
         static readonly string[] PortNames = { "L", "R" };
         const int PhaseOther = 0, PhaseDrink1 = 1, PhaseGap1 = 2, PhaseDrink2 = 3, PhaseGap2 = 4,
-                  PhaseDelay = 5, PhaseChoice = 6, PhaseItem2 = 7;
+                  PhaseDelay = 5, PhaseChoice = 6, PhaseItem2 = 7, PhaseCorrection = 8;
 
         readonly OrderTask p;
         readonly OrderTask d;     // workflow values = defaults for settings a mouse file lacks
@@ -241,6 +255,9 @@ public class OrderTask
         int choice = -1, item2 = -1, firstLick = -1;
         double choiceSec = double.NaN, choiceHarp = double.NaN, firstLickSec = double.NaN, firstLickHarp = double.NaN, item2Sec = double.NaN;
         DateTime rewardTime;
+        DateTime wrongTime;
+        bool corrected;                         // wrong, then collected the correction drop
+        double correctionSec = double.NaN;
         readonly int[,] phaseLicks = new int[4, 2];   // drink 1, drink 2, delay, choice  x  L, R
         string lastTrialText = "";
 
@@ -282,7 +299,7 @@ public class OrderTask
                 case "Drop1Ms": ok = i >= 0 && i <= 1000; if (ok) p.Drop1Ms = i; break;
                 case "Drop2Ms": ok = i >= 0 && i <= 1000; if (ok) p.Drop2Ms = i; break;
                 case "Drop1LeadSeconds": ok = v >= 0; if (ok) p.Drop1LeadSeconds = v; break;
-                case "DrinkLicks": ok = i >= 1; if (ok) p.DrinkLicks = i; break;
+                case "DrinkLicks": ok = i >= 0; if (ok) p.DrinkLicks = i; break;
                 case "DrinkWindowSeconds": ok = v > 0; if (ok) p.DrinkWindowSeconds = v; break;
                 case "GapSeconds": ok = v >= 0; if (ok) p.GapSeconds = v; break;
                 case "AfterDrinkSeconds": ok = v >= 0; if (ok) p.AfterDrinkSeconds = v; break;
@@ -299,6 +316,9 @@ public class OrderTask
                 case "TimeoutSeconds": ok = v >= 0; if (ok) p.TimeoutSeconds = v; break;
                 case "MaxRepeats": ok = i >= 1; if (ok) p.MaxRepeats = i; break;
                 case "SideSequence": ok = i >= 0 && i <= 2; if (ok) p.SideSequence = (TwoAfcTask.SideSequenceMode)i; break;
+                case "AntiBiasMaxP": ok = v >= 0.5 && v <= 1; if (ok) p.AntiBiasMaxP = v; break;
+                case "CorrectionMs": ok = i >= 0 && i <= 1000; if (ok) p.CorrectionMs = i; break;
+                case "CorrectionWindowSeconds": ok = v >= 0; if (ok) p.CorrectionWindowSeconds = v; break;
                 case "StepIndex": ok = i >= 0; if (ok) p.StepIndex = i; break;
                 case "StepTrials": ok = i >= 4; if (ok) p.StepTrials = i; break;
                 case "StepUpAt": ok = v >= 0 && v <= 1; if (ok) p.StepUpAt = v; break;
@@ -355,7 +375,7 @@ public class OrderTask
                     "Drop1Ms=" + p.Drop1Ms.ToString(ci) + "   # drink 1 (first port)",
                     "Drop2Ms=" + p.Drop2Ms.ToString(ci) + "   # drink 2 (other port); 0 = one drink (2AFC)",
                     "Drop1LeadSeconds=" + p.Drop1LeadSeconds.ToString(ci) + "   # drop 1 -> spout extends",
-                    "DrinkLicks=" + p.DrinkLicks.ToString(ci) + "   # licks that count as drinking a drop",
+                    "DrinkLicks=" + p.DrinkLicks.ToString(ci) + "   # licks that count as drinking a drop; 0 = none needed (spout just stays out AfterDrinkSeconds)",
                     "DrinkWindowSeconds=" + p.DrinkWindowSeconds.ToString(ci) + "   # time to drink each drop; else DrinkMiss (repeated)",
                     "GapSeconds=" + p.GapSeconds.ToString(ci) + "   # drink 1 done -> drop 2",
                     "AfterDrinkSeconds=" + p.AfterDrinkSeconds.ToString(ci) + "   # last drink done -> spout retracts",
@@ -372,6 +392,9 @@ public class OrderTask
                     "TimeoutSeconds=" + p.TimeoutSeconds.ToString(ci) + "   # after wrong / miss / drink miss",
                     "MaxRepeats=" + p.MaxRepeats.ToString(ci),
                     "SideSequence=" + ((int)p.SideSequence).ToString(ci) + "   # target port: 0 = random, 1 = blocks, 2 = anti-bias",
+                    "AntiBiasMaxP=" + p.AntiBiasMaxP.ToString(ci) + "   # anti-bias never above this for one side; 1 = no cap",
+                    "CorrectionMs=" + p.CorrectionMs.ToString(ci) + "   # after wrong: target still pays this if licked in time; 0 = off",
+                    "CorrectionWindowSeconds=" + p.CorrectionWindowSeconds.ToString(ci),
                     "StepParam=" + p.StepParam + "   # setting changed by the automatic steps; empty = off",
                     "StepValues=" + p.StepValues + "   # comma-separated values, in order",
                     "StepIndex=" + p.StepIndex.ToString(ci) + "   # value in use (0 = first)",
@@ -475,7 +498,7 @@ public class OrderTask
                 p.MaxRepeats = Math.Max(1, p.MaxRepeats);
                 p.LicksToChoose = Math.Max(1, p.LicksToChoose);
                 p.Licks2ToChoose = Math.Max(1, p.Licks2ToChoose);
-                p.DrinkLicks = Math.Max(1, p.DrinkLicks);
+                p.DrinkLicks = Math.Max(0, p.DrinkLicks);
                 if (sp != p.StepParam || sv != p.StepValues || si != p.StepIndex)
                 {
                     ApplyStepValue();
@@ -492,7 +515,7 @@ public class OrderTask
         {
             if (y != p.YPosition) MoveYOnly();
             if (!boardReady) return;
-            bool extended = phase == PhaseDrink1 || phase == PhaseGap1 || phase == PhaseDrink2 || phase == PhaseGap2 || phase == PhaseChoice || phase == PhaseItem2;
+            bool extended = phase == PhaseDrink1 || phase == PhaseGap1 || phase == PhaseDrink2 || phase == PhaseGap2 || phase == PhaseChoice || phase == PhaseItem2 || phase == PhaseCorrection;
             if (extended && e != p.ExtendedPosition) Extend();
             else if (!extended && r != p.RetractedPosition) Retract();
         }
@@ -644,7 +667,7 @@ public class OrderTask
                 Path.GetFileNameWithoutExtension(name) + "_" + id + DateTime.Now.ToString("_yyyy-MM-dd_HH-mm-ss") + Path.GetExtension(name));
             log = new StreamWriter(logPath);
             logMouse = id;
-            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR");
+            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP");
             log.Flush();
         }
 
@@ -861,7 +884,7 @@ public class OrderTask
                 case PhaseDrink1: case PhaseGap1: return 0;
                 case PhaseDrink2: case PhaseGap2: return 1;
                 case PhaseDelay: return 2;
-                case PhaseChoice: case PhaseItem2: return 3;
+                case PhaseChoice: case PhaseItem2: case PhaseCorrection: return 3;
                 default: return -1;
             }
         }
@@ -898,6 +921,16 @@ public class OrderTask
                     phase = PhaseGap2;
                     state = "Drink 2 done";
                     After(p.AfterDrinkSeconds, GoDelay);
+                    return;
+                case PhaseCorrection:
+                    if (port != target) return;
+                    Valve(target, p.CorrectionMs);
+                    corrected = true;
+                    correctionSec = (DateTime.Now - wrongTime).TotalSeconds;
+                    phase = PhaseOther;
+                    state = "Consume (correction)";
+                    EndTrial(OutcomeWrong, "Wrong");
+                    After(p.ConsumeSeconds, GoPreTrial);
                     return;
                 case PhaseChoice:
                 case PhaseItem2:
@@ -944,12 +977,23 @@ public class OrderTask
                 }
                 else
                 {
-                    phase = PhaseOther;
                     nWrong++;
-                    state = "Timeout (wrong)";
-                    Retract();
-                    EndTrial(OutcomeWrong, "Wrong");
-                    After(p.TimeoutSeconds, GoPreTrial);
+                    if (p.CorrectionMs > 0)
+                    {
+                        // the target still pays a small drop if the mouse switches to it in time
+                        phase = PhaseCorrection;
+                        wrongTime = DateTime.Now;
+                        state = "Wrong - " + PortNames[target] + " still pays " + p.CorrectionMs + " ms";
+                        After(p.CorrectionWindowSeconds, CorrectionTimeUp);
+                    }
+                    else
+                    {
+                        phase = PhaseOther;
+                        state = "Timeout (wrong)";
+                        Retract();
+                        EndTrial(OutcomeWrong, "Wrong");
+                        After(p.TimeoutSeconds, GoPreTrial);
+                    }
                 }
             }
             else if (phase == PhaseItem2 && port == 1 - target)
@@ -986,6 +1030,7 @@ public class OrderTask
             repeatPending = false;
             second = 1 - first;
             drop1Given = drop2Given = drinkCount = 0;
+            corrected = false; correctionSec = double.NaN;
             gapUsed = delayUsed = double.NaN;
             drink1Sec = drink2Sec = drink1Harp = drink2Harp = double.NaN;
             runPort = -1; runCount = 0;
@@ -1010,6 +1055,16 @@ public class OrderTask
             {
                 double pl; string why;
                 side = TwoAfcTask.AntiBiasSide(histSides, histOutcomes, lastSide, runLength, max, random.NextDouble(), out pl, out why);
+                double cap = Math.Max(0.5, Math.Min(1, p.AntiBiasMaxP));
+                if (cap < 1 && why != "max-run")
+                {
+                    // capped: the stuck-side rule becomes "cap" odds, and the odds themselves are clipped
+                    double pc = why == "stuck-L" ? cap : why == "stuck-R" ? 1 - cap : Math.Max(1 - cap, Math.Min(cap, pl));
+                    if (pc != pl || why != "odds") why += "+cap";
+                    pl = pc;
+                    side = random.NextDouble() < pl ? 0 : 1;
+                    if (lastSide >= 0 && side == lastSide && runLength >= max) { side = 1 - lastSide; why = "max-run"; }
+                }
                 sidePLeft = pl; sideReason = why;
             }
             else if (runLength >= max) side = 1 - lastSide;
@@ -1034,6 +1089,15 @@ public class OrderTask
             phase = PhaseDrink1;
             drinkCount = 0;
             Extend();
+            if (p.DrinkLicks <= 0)
+            {
+                // no licks needed: the spout just stays out with the drop (like the 2AFC sample)
+                phase = PhaseGap1;
+                if (twoDrinks) { state = "Drop 1 out - drop 2 on " + PortNames[second] + " next"; gapUsed = p.GapSeconds; After(gapUsed, GoDrop2); }
+                else { state = "Sample out"; After(p.AfterDrinkSeconds, GoDelay); }
+                UpdateWindow();
+                return;
+            }
             state = "Waiting for drink 1 on " + PortNames[first];
             UpdateWindow();
             After(p.DrinkWindowSeconds, DrinkMiss);
@@ -1047,9 +1111,27 @@ public class OrderTask
             Valve(second, p.Drop2Ms);
             drop2Given = p.Drop2Ms;
             drop2Time = DateTime.Now;
+            if (p.DrinkLicks <= 0)
+            {
+                phase = PhaseGap2;
+                state = "Drop 2 out";
+                UpdateWindow();
+                After(p.AfterDrinkSeconds, GoDelay);
+                return;
+            }
             state = "Waiting for drink 2 on " + PortNames[second];
             UpdateWindow();
             After(p.DrinkWindowSeconds, DrinkMiss);
+        }
+
+        // Wrong choice, correction drop not collected in time.
+        void CorrectionTimeUp()
+        {
+            phase = PhaseOther;
+            state = "Timeout (wrong)";
+            Retract();
+            EndTrial(OutcomeWrong, "Wrong");
+            After(p.TimeoutSeconds, GoPreTrial);
         }
 
         void DrinkMiss()
@@ -1201,7 +1283,11 @@ public class OrderTask
                 StepValueText(),
                 TwoAfcTask.SaveVideoNow ? "1" : "0",
                 RigValves.Scale(0).ToString("0.###", ci),
-                RigValves.Scale(1).ToString("0.###", ci)
+                RigValves.Scale(1).ToString("0.###", ci),
+                corrected ? "1" : "0",
+                Num(correctionSec, "0.000"),
+                p.CorrectionMs.ToString(ci),
+                p.AntiBiasMaxP.ToString("0.##", ci)
             }));
             log.Flush();
         }
@@ -1426,7 +1512,7 @@ public class OrderTask
                 MakeLabel("Drop 1 (ms)"), Ms(t => t.Drop1Ms, (t, v) => t.Drop1Ms = (int)v),
                 MakeLabel("  Drop 2 (ms, 0 = none)"), Ms(t => t.Drop2Ms, (t, v) => t.Drop2Ms = (int)v),
                 MakeLabel("  Drop 1 -> spout (s)"), Seconds(t => t.Drop1LeadSeconds, (t, v) => t.Drop1LeadSeconds = v),
-                MakeLabel("  Licks to drink"), Count(t => t.DrinkLicks, (t, v) => t.DrinkLicks = (int)v),
+                MakeLabel("  Licks to drink"), Box(0, 50, 1, 0, 50, t => t.DrinkLicks, (t, v) => t.DrinkLicks = (int)v),
                 MakeLabel("  Drink window (s)"), Seconds(t => t.DrinkWindowSeconds, (t, v) => t.DrinkWindowSeconds = v)
             });
 
@@ -1465,7 +1551,9 @@ public class OrderTask
                 MakeLabel("  Reward 2 (ms)"), Ms(t => t.Reward2Ms, (t, v) => t.Reward2Ms = (int)v),
                 MakeLabel("  Licks"), Count(t => t.Licks2ToChoose, (t, v) => t.Licks2ToChoose = (int)v),
                 MakeLabel("  Window (s)"), Seconds(t => t.Item2WindowSeconds, (t, v) => t.Item2WindowSeconds = v),
-                MakeLabel("  Timeout (s)"), Seconds(t => t.TimeoutSeconds, (t, v) => t.TimeoutSeconds = v)
+                MakeLabel("  Timeout (s)"), Seconds(t => t.TimeoutSeconds, (t, v) => t.TimeoutSeconds = v),
+                MakeLabel("  Correction (ms)"), Ms(t => t.CorrectionMs, (t, v) => t.CorrectionMs = (int)v),
+                MakeLabel("within (s)"), Seconds(t => t.CorrectionWindowSeconds, (t, v) => t.CorrectionWindowSeconds = v)
             });
 
             var sideBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210, Margin = new Padding(4, 4, 4, 0) };
@@ -1482,7 +1570,8 @@ public class OrderTask
             sideRow.Controls.AddRange(new Control[]
             {
                 MakeLabel("Target port"), sideBox,
-                MakeLabel("   Max repeats"), Box(1, 50, 1, 0, 55, t => t.MaxRepeats, (t, v) => t.MaxRepeats = (int)v)
+                MakeLabel("   Max repeats"), Box(1, 50, 1, 0, 55, t => t.MaxRepeats, (t, v) => t.MaxRepeats = (int)v),
+                MakeLabel("   Anti-bias cap"), Box(0.5m, 1, 0.05m, 2, 60, t => t.AntiBiasMaxP, (t, v) => t.AntiBiasMaxP = v)
             });
 
             var stepRow = Row(40);
