@@ -1,9 +1,10 @@
-// Per-rig valve scale, so a given "ms" gives the same drop on both ports.
+// Per-rig valve scale, so a given "ms" gives the same drop on both ports. Indexed by side
+// (0 = mouse's left, 1 = mouse's right; RigSides.cs).
 // Every task valve pulse (2AFC and sequence: cue drops, rewards, Water buttons) is multiplied by
 // the scale for that port. Set it in the Valve calibration window ("From log" fills it from the
 // latest L and R rows with the same pulse ms). Stored in rig_valves.txt next to the workflow:
-//   LeftScale=1
-//   RightScale=0.8
+//   LeftScale=0.8
+//   RightScale=1
 // The file is re-read whenever it changes, so a running task picks up a new scale on its next drop.
 // Calibration pulses themselves are NOT scaled (they measure the raw valve).
 //

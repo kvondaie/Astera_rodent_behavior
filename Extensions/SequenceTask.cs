@@ -33,7 +33,7 @@
 // with no _seq file starts from its 2AFC spout and Y positions). Weights share mice\<ID>_weights.csv.
 // "Save video" box drives the same VideoGate nodes as the 2AFC task (TwoAfcTask.SaveVideoNow).
 //
-// Hardware mapping: Left = Harp Port 0 (DIPort0 / SupplyPort0), Right = Harp Port 1,
+// Hardware mapping: Left/Right = the MOUSE's left/right; ports per side in RigSides.cs
 //   spout servo = DO2 (ServoMotor2), Y servo = DO3 (ServoMotor3).
 //
 // Written for C# 5 (Bonsai compiles this with the .NET Framework compiler).
@@ -324,7 +324,7 @@ public class SequenceTask
                 Path.GetFileNameWithoutExtension(name) + "_" + id + DateTime.Now.ToString("_yyyy-MM-dd_HH-mm-ss") + Path.GetExtension(name));
             log = new StreamWriter(path);
             logMouse = id;
-            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Outcome,FirstLick,FirstLickSec,Item1,Item1Sec,Item1HarpSeconds,Item2,Item2Sec,Item2HarpSeconds,TrialStart,SampleStart,Drop1Ms,Drop2Ms,GapSec,LastDropToSpoutSec,Reward1Ms,Reward2Ms,LicksToChoose,Item2WindowSec,SampleWindowSec,PreTrialSec,ConsumeSec,TimeoutSec,CueLicksL,CueLicksR,SampleLicksL,SampleLicksR,RetractedPos,ExtendedPos,CuePos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,SaveVideo,ValveScaleL,ValveScaleR,CollectOnWrong,CollectLimitSec,Collected,CollectSec,Licks2ToChoose");
+            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Outcome,FirstLick,FirstLickSec,Item1,Item1Sec,Item1HarpSeconds,Item2,Item2Sec,Item2HarpSeconds,TrialStart,SampleStart,Drop1Ms,Drop2Ms,GapSec,LastDropToSpoutSec,Reward1Ms,Reward2Ms,LicksToChoose,Item2WindowSec,SampleWindowSec,PreTrialSec,ConsumeSec,TimeoutSec,CueLicksL,CueLicksR,SampleLicksL,SampleLicksR,RetractedPos,ExtendedPos,CuePos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,SaveVideo,ValveScaleL,ValveScaleR,CollectOnWrong,CollectLimitSec,Collected,CollectSec,Licks2ToChoose,Sides");
             log.Flush();
         }
 
@@ -607,8 +607,8 @@ public class SequenceTask
                 }
                 var onsets = current & ~previous;
                 previous = current;
-                bool lickL = (onsets & DigitalInputs.DIPort0) != 0;
-                bool lickR = (onsets & DigitalInputs.DIPort1) != 0;
+                bool lickL = (onsets & RigSides.Lick(RigSides.Left)) != 0;
+                bool lickR = (onsets & RigSides.Lick(RigSides.Right)) != 0;
                 if (!lickL && !lickR) return;
                 if (lickL) licksL++;
                 if (lickR) licksR++;
@@ -906,7 +906,8 @@ public class SequenceTask
                 p.CollectLimitSeconds.ToString("0.###", ci),
                 collectResult,
                 Num(collectSec, "0.000"),
-                p.Licks2ToChoose.ToString(ci)
+                p.Licks2ToChoose.ToString(ci),
+                RigSides.Convention
             }));
             log.Flush();
         }
@@ -955,18 +956,10 @@ public class SequenceTask
 
         void Valve(int port, int ms)
         {
-            ms = RigValves.Ms(port, ms);   // per-rig L/R valve scale
+            ms = RigValves.Ms(port, ms);   // per-rig L/R valve scale (by side)
             if (ms <= 0) return;
-            if (port == Left)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            Send(RigSides.WaterPulse(port, (ushort)ms));   // side -> port: see RigSides.cs
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(port)));
         }
 
         void Send(HarpMessage message) { if (!disposed) output.OnNext(message); }

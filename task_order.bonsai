@@ -67,7 +67,7 @@
       </Expression>
       <Expression xsi:type="Combinator">
         <Combinator xsi:type="scr:ExpressionTransform">
-          <scr:Expression>new(it.Seconds as HarpSeconds, Convert.ToInt32(it.Value) % 2 as LickL, (Convert.ToInt32(it.Value) / 2) % 2 as LickR)</scr:Expression>
+          <scr:Expression>new(it.Seconds as HarpSeconds, (Convert.ToInt32(it.Value) / 2) % 2 as LickL, Convert.ToInt32(it.Value) % 2 as LickR)</scr:Expression>
         </Combinator>
       </Expression>
       <Expression xsi:type="Combinator">

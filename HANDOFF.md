@@ -64,6 +64,17 @@ Actuator (L12-R wire colors: **white = signal, red = +6 V, black = ground**):
 
 Plus board **12 V barrel** in, and **USB** in.
 
+**Left/right = the mouse's left/right** (since 2026-12-03; the mapping is in `Extensions/RigSides.cs`):
+
+| Side | Lick input | Water valve | Odor valve |
+|------|-----------|-------------|------------|
+| L (mouse's left) | Port1 (DIPort1) | SupplyPort1 | DO1 (output terminal 3) |
+| R (mouse's right) | Port0 (DIPort0) | SupplyPort0 | Port2 pin 3 (DOPort2) |
+
+Logs written before 2026-12-03 used the experimenter's view, so in them "L" is the mouse's
+RIGHT. New trial logs have a last column `Sides` = `mouse`; a file without it uses the old labels.
+`rig_valves.txt` and `valve_calibration.csv` were relabeled to the mouse's view the same day.
+
 ## 5. Software
 
 - **Bonsai 2.9.1** (portable) installed at `%LOCALAPPDATA%\Bonsai` (Start-menu shortcut "Bonsai").

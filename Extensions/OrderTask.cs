@@ -47,7 +47,8 @@
 // Per-mouse settings: mice\<ID>_order.txt (a mouse without one starts from its 2AFC spout and Y
 // positions in mice\<ID>.txt). Weights share mice\<ID>_weights.csv.
 //
-// Hardware mapping: Left = Harp Port 0, Right = Port 1, spout servo = DO2, Y servo = DO3.
+// Hardware mapping: Left/Right = the MOUSE's left/right (ports per side in RigSides.cs),
+//   spout servo = DO2, Y servo = DO3.
 // Written for C# 5 (Bonsai compiles this with the .NET Framework compiler).
 
 using System;
@@ -703,7 +704,7 @@ public class OrderTask
             events = new StreamWriter(eventsPath);
             events.WriteLine("PcTime,HarpSeconds,Trial,Event,Port,Phase,Target");
             events.Flush();
-            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP");
+            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP,Sides");
             log.Flush();
         }
 
@@ -900,8 +901,8 @@ public class OrderTask
                 }
                 var onsets = current & ~previous;
                 previous = current;
-                bool lickL = (onsets & DigitalInputs.DIPort0) != 0;
-                bool lickR = (onsets & DigitalInputs.DIPort1) != 0;
+                bool lickL = (onsets & RigSides.Lick(RigSides.Left)) != 0;
+                bool lickR = (onsets & RigSides.Lick(RigSides.Right)) != 0;
                 if (!lickL && !lickR) return;
                 if (lickL) licksL++;
                 if (lickR) licksR++;
@@ -1395,7 +1396,8 @@ public class OrderTask
                 corrected ? "1" : "0",
                 Num(correctionSec, "0.000"),
                 p.CorrectionMs.ToString(ci),
-                p.AntiBiasMaxP.ToString("0.##", ci)
+                p.AntiBiasMaxP.ToString("0.##", ci),
+                RigSides.Convention
             }));
             log.Flush();
         }
@@ -1450,18 +1452,10 @@ public class OrderTask
 
         void Valve(int port, int ms)
         {
-            ms = RigValves.Ms(port, ms);   // per-rig L/R valve scale
+            ms = RigValves.Ms(port, ms);   // per-rig L/R valve scale (by side)
             if (ms <= 0) return;
-            if (port == Left)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            Send(RigSides.WaterPulse(port, (ushort)ms));   // side -> port: see RigSides.cs
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(port)));
         }
 
         void Send(HarpMessage message) { if (!disposed) output.OnNext(message); }

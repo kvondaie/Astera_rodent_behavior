@@ -25,11 +25,12 @@
 // Sides: Random (max repeats) / Blocks / Anti-bias (Autocage), same rules as TwoAfcTask.
 //
 // Hardware mapping:
-//   Lick L = Harp Port 0 (DIPort0), reward L = SupplyPort0;  Lick R = Port 1 (DIPort1), reward R = SupplyPort1.
-//   Odor valve L = Port2 pin 3 = DOPort2 (MOSFET board). Odor valve R = DO1 = output terminal block
-//     terminal 3 (MOSFET board). NOT Port2 pin 2: the firmware ignores PortDIO output writes.
+//   L / R are the MOUSE's sides (since 2026-12-03; the mapping lives in RigSides.cs):
+//   Mouse's left  (L): lick Port1 (DIPort1), water SupplyPort1, odor DO1 = output terminal block terminal 3.
+//   Mouse's right (R): lick Port0 (DIPort0), water SupplyPort0, odor Port2 pin 3 = DOPort2.
+//   Both odor valves via MOSFET boards. NOT Port2 pin 2: the firmware ignores PortDIO output writes.
 //   Spout servo = DO2 (ServoMotor2), Y / medial-lateral servo = DO3 (ServoMotor3).
-//   Assumes the left needle sits on the same side as the left spout.
+//   Needle and spout on each side checked to match by the user, 2026-12-03.
 //
 // Input: ALL Behavior board messages (not just the digital inputs), so the task also sees the board's
 //   replies to its odor valve writes. Those carry Harp hardware timestamps and are logged to
@@ -63,8 +64,9 @@ using Harp.Behavior;
 public class OdorTwoAfcTask
 {
     // Odor valve lines (see header).
-    internal const DigitalOutputs OdorLeft = DigitalOutputs.DOPort2;
-    internal const DigitalOutputs OdorRight = DigitalOutputs.DO1;
+    // Mouse's left = DO1, mouse's right = Port2 pin 3 (DOPort2); see RigSides.cs.
+    internal static readonly DigitalOutputs OdorLeft = RigSides.Odor(RigSides.Left);
+    internal static readonly DigitalOutputs OdorRight = RigSides.Odor(RigSides.Right);
 
     public OdorTwoAfcTask()
     {
@@ -577,7 +579,7 @@ public class OdorTwoAfcTask
             log.WriteLine("Trial,MouseID,Mode,OdorSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialEnd,"
                 + "PreTrialSec,OdorSec,OdorOnsetSec,OdorEndSec,ChoiceFromOdorOnSec,ResponseSec,ConsumeSec,TimeoutSec,OdorOnPc,"
                 + "RewardDropMs,RetractedPos,ExtendedPos,WaitPos,YPos,SideSequence,MaxRepeats,CorrectToSwitch,AntiBiasPLeft,SideRule,"
-                + "OdorLicksL,OdorLicksR,DelayLicksL,DelayLicksR,PreOdorLicksL,PreOdorLicksR,SaveVideo,ValveScaleL,ValveScaleR");
+                + "OdorLicksL,OdorLicksR,DelayLicksL,DelayLicksR,PreOdorLicksL,PreOdorLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides");
             // Times (s) are relative to the spouts starting to move in (= response start), except
             // ChoiceFromOdorOnSec. Exact odor on/off times (Harp clock) are in odor_events_*.csv.
             log.Flush();
@@ -630,7 +632,8 @@ public class OdorTwoAfcTask
                 odorTrial ? preOdorLicksR.ToString(ci) : "",
                 TwoAfcTask.SaveVideoNow ? "1" : "0",
                 RigValves.Scale(0).ToString("0.###", ci),
-                RigValves.Scale(1).ToString("0.###", ci)
+                RigValves.Scale(1).ToString("0.###", ci),
+                RigSides.Convention
             }));
             log.Flush();
         }
@@ -708,8 +711,8 @@ public class OdorTwoAfcTask
             if (!havePrevious) { previous = current; havePrevious = true; UpdateWindow(); return; }
             var onsets = current & ~previous;
             previous = current;
-            bool lickL = (onsets & DigitalInputs.DIPort0) != 0;
-            bool lickR = (onsets & DigitalInputs.DIPort1) != 0;
+            bool lickL = (onsets & RigSides.Lick(RigSides.Left)) != 0;
+            bool lickR = (onsets & RigSides.Lick(RigSides.Right)) != 0;
             if (!lickL && !lickR) return;
             if (lickL) licksL++;
             if (lickR) licksR++;
@@ -1024,18 +1027,10 @@ public class OdorTwoAfcTask
 
         void Valve(int side, int ms)
         {
-            ms = RigValves.Ms(side == Left ? 0 : 1, ms);
+            ms = RigValves.Ms(side, ms);
             if (ms <= 0) return;
-            if (side == Left)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            Send(RigSides.WaterPulse(side, (ushort)ms));   // side -> port: see RigSides.cs
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(side)));
         }
 
         void Send(HarpMessage message)
@@ -1134,7 +1129,7 @@ public class OdorTwoAfcTask
             odorRow.Controls.AddRange(new Control[]
             {
                 MakeLabel("Test odor (trials stopped):"), odorLButton, odorRButton,
-                new Label { Text = "L = Port2 pin 3, R = DO1", AutoSize = true, Margin = new Padding(8, 9, 0, 0), ForeColor = Color.Gray }
+                new Label { Text = "mouse's L = DO1, R = Port2 pin 3", AutoSize = true, Margin = new Padding(8, 9, 0, 0), ForeColor = Color.Gray }
             });
             ShowOdor(false, false);
 

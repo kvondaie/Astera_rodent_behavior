@@ -1,7 +1,8 @@
 // Odor valve tester for the Harp Behavior board, Port2 (olfactometer, two Lee 3-way valves via MOSFET boards).
-//   Valve L = Port2 pin 3 = DOPort2  (OutputSet/OutputClear bit 4)
-//   Valve R = DO1 = Harp output terminal block, terminal 3 ([GND][DO0][DO1][GND][DO2][DO3]), via MOSFET board.
-//            Was on Port2 pin 2 (DIO2), but PortDIO output registers (38-42) are not implemented in the
+//   L/R = the MOUSE's left/right (same as the tasks, see Extensions/RigSides.cs).
+//   Valve L (mouse's left) = DO1 = Harp output terminal block, terminal 3 ([GND][DO0][DO1][GND][DO2][DO3]), via MOSFET board (OutputSet bit 2048).
+//   Valve R (mouse's right) = Port2 pin 3 = DOPort2 (OutputSet/OutputClear bit 4), via MOSFET board.
+//            The DO1 valve was first on Port2 pin 2 (DIO2), but PortDIO output registers (38-42) are not implemented in the
 //            firmware (harp-tech device.yml): writes are ACKed and ignored, so pin 2 cannot be an output.
 // Off = blank (mineral oil) path, On = odor path. Talks to the board directly over the serial port,
 // so Bonsai must be closed while this runs. Both valves are switched off on Disconnect and on close.
@@ -67,7 +68,7 @@ class OdorValveTester : Form
         var hint = new Label
         {
             Left = 12, Top = 180, Width = 540, Height = 60, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
-            Text = "L = pin 3 (DOPort2, MOSFET board), R = DO1 (terminal block 3, MOSFET board). Each switch should click, and the needle should smell of odor only while ON. "
+            Text = "Mouse's L = DO1 (terminal block 3), mouse's R = Port2 pin 3 (DOPort2), each via a MOSFET board. Each switch should click, and the needle should smell of odor only while ON. "
                  + "Both valves go OFF on Disconnect and when this window closes."
         };
 
@@ -79,8 +80,8 @@ class OdorValveTester : Form
     {
         bool c = port != null;
         leftButton.Enabled = rightButton.Enabled = cycleButton.Enabled = c;
-        Style(leftButton, "Valve L (pin 3)", leftOn);
-        Style(rightButton, "Valve R (pin 2)", rightOn);
+        Style(leftButton, "Valve L (mouse's left, DO1)", leftOn);
+        Style(rightButton, "Valve R (mouse's right, pin 3)", rightOn);
     }
 
     static void Style(Button b, string name, bool on)
@@ -94,7 +95,7 @@ class OdorValveTester : Form
     void SetLeft(bool on)
     {
         if (port == null) return;
-        WriteU16(on ? OutputSet : OutputClear, DOPort2);
+        WriteU16(on ? OutputSet : OutputClear, DO1);   // mouse's left
         leftOn = on;
         status.Text = "Valve L " + (on ? "ON" : "OFF");
         RefreshButtons();
@@ -103,7 +104,7 @@ class OdorValveTester : Form
     void SetRight(bool on)
     {
         if (port == null) return;
-        WriteU16(on ? OutputSet : OutputClear, DO1);
+        WriteU16(on ? OutputSet : OutputClear, DOPort2);   // mouse's right
         rightOn = on;
         status.Text = "Valve R " + (on ? "ON" : "OFF");
         RefreshButtons();

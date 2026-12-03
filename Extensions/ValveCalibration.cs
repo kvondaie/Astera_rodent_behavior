@@ -1,5 +1,5 @@
-// Water valve calibration for the Harp Behavior board (same hardware mapping as the tasks:
-// Left = SupplyPort0, Right = SupplyPort1).
+// Water valve calibration for the Harp Behavior board. Left/Right = the MOUSE's left/right,
+// same mapping as the tasks (RigSides.cs: Left = SupplyPort1, Right = SupplyPort0).
 //
 // Window: pick ports, pulse length (ms), drops per port and the interval between drops, press
 // Start. With both ports ticked the valves alternate (L, R, L, R ...), each port still getting one
@@ -269,16 +269,9 @@ public class ValveCalibration
         void Valve(int port, int ms)
         {
             if (ms <= 0) return;
-            if (port == 0)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            // port here = side: 0 = mouse's left, 1 = mouse's right (RigSides.cs)
+            Send(RigSides.WaterPulse(port, (ushort)ms));
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(port)));
         }
 
         void Send(HarpMessage message) { if (!disposed) output.OnNext(message); }

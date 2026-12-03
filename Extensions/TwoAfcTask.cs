@@ -39,8 +39,8 @@
 // Trials only run after Start is pressed. Stop aborts the current trial and retracts the spout.
 // The window is drawn with plain Windows Forms (no OpenGL), so it works without a GPU driver.
 //
-// Hardware mapping: Left = Harp Port 0 (DIPort0 / SupplyPort0),
-//                   Right = Harp Port 1 (DIPort1 / SupplyPort1),
+// Hardware mapping: L / R are the MOUSE's sides (since 2026-12-03; see RigSides.cs):
+//                   Left = Harp Port 1 (DIPort1 / SupplyPort1), Right = Harp Port 0 (DIPort0 / SupplyPort0),
 //                   spout servo = DO2 (ServoMotor2), Y / medial-lateral servo = DO3 (ServoMotor3).
 //   The Y motor sits at YPosition (per mouse); it moves when the board starts, when a mouse is
 //   loaded, and whenever the Y box is changed (even mid-trial). The trial sequence never moves it.
@@ -377,7 +377,7 @@ public class TwoAfcTask
                 Path.GetFileNameWithoutExtension(name) + "_" + id + DateTime.Now.ToString("_yyyy-MM-dd_HH-mm-ss") + Path.GetExtension(name));
             log = new StreamWriter(path);
             logMouse = id;
-            log.WriteLine("Trial,MouseID,Mode,SampleSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialStart,RetractedPos,ExtendedPos,SmallDropMs,BigDropMs,SampleSec,DelaySec,ResponseSec,SideSequence,MaxRepeats,CorrectToSwitch,SampleLicksL,SampleLicksR,FirstSampleLickSec,DelayLicksL,DelayLicksR,TimeoutSec,PreTrialSec,ConsumeSec,RequireSampleLick,SampleActualSec,YPos,MinSampleLicks,PreSampleSec,SaveVideo,AntiBiasPLeft,SideRule,DelayPos,ValveScaleL,ValveScaleR");
+            log.WriteLine("Trial,MouseID,Mode,SampleSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialStart,RetractedPos,ExtendedPos,SmallDropMs,BigDropMs,SampleSec,DelaySec,ResponseSec,SideSequence,MaxRepeats,CorrectToSwitch,SampleLicksL,SampleLicksR,FirstSampleLickSec,DelayLicksL,DelayLicksR,TimeoutSec,PreTrialSec,ConsumeSec,RequireSampleLick,SampleActualSec,YPos,MinSampleLicks,PreSampleSec,SaveVideo,AntiBiasPLeft,SideRule,DelayPos,ValveScaleL,ValveScaleR,Sides");
             log.Flush();
         }
 
@@ -823,8 +823,8 @@ public class TwoAfcTask
                 }
                 var onsets = current & ~previous;
                 previous = current;
-                bool lickL = (onsets & DigitalInputs.DIPort0) != 0;
-                bool lickR = (onsets & DigitalInputs.DIPort1) != 0;
+                bool lickL = (onsets & RigSides.Lick(RigSides.Left)) != 0;
+                bool lickR = (onsets & RigSides.Lick(RigSides.Right)) != 0;
                 if (lickL) licksL++;
                 if (lickR) licksR++;
                 if (running && phase == PhaseSample)
@@ -853,8 +853,8 @@ public class TwoAfcTask
                 if (!running || state != "Response") return;
 
                 int choice = -1;
-                if ((onsets & DigitalInputs.DIPort0) != 0) choice = Left;
-                else if ((onsets & DigitalInputs.DIPort1) != 0) choice = Right;
+                if (lickL) choice = Left;
+                else if (lickR) choice = Right;
                 if (choice >= 0) EndResponse(choice, input.Seconds);
             }
         }
@@ -1072,7 +1072,8 @@ public class TwoAfcTask
                 sideReason,
                 EffectiveDelayPosition.ToString(ci),
                 RigValves.Scale(0).ToString("0.###", ci),
-                RigValves.Scale(1).ToString("0.###", ci)
+                RigValves.Scale(1).ToString("0.###", ci),
+                RigSides.Convention
             }));
             log.Flush();
         }
@@ -1132,18 +1133,10 @@ public class TwoAfcTask
 
         void Valve(int side, int ms)
         {
-            ms = RigValves.Ms(side == Left ? 0 : 1, ms);   // per-rig L/R valve scale
+            ms = RigValves.Ms(side, ms);   // per-rig L/R valve scale (by side)
             if (ms <= 0) return;
-            if (side == Left)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            Send(RigSides.WaterPulse(side, (ushort)ms));   // side -> port: see RigSides.cs
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(side)));
         }
 
         void Send(HarpMessage message)
