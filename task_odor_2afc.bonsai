@@ -33,7 +33,7 @@
           <p1:YPosition>1070</p1:YPosition>
           <p1:PreTrialSeconds>2</p1:PreTrialSeconds>
           <p1:OdorSeconds>1</p1:OdorSeconds>
-          <p1:DelaySeconds>0</p1:DelaySeconds>
+          <p1:OdorOnsetSeconds>-1</p1:OdorOnsetSeconds>
           <p1:ResponseWindowSeconds>15</p1:ResponseWindowSeconds>
           <p1:ConsumeSeconds>2</p1:ConsumeSeconds>
           <p1:TimeoutSeconds>2</p1:TimeoutSeconds>
