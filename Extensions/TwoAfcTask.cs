@@ -201,7 +201,7 @@ public class TwoAfcTask
     }
 
     [Category("Trials")]
-    [Description("Blocks mode only. 0 = blocks of MaxRepeats trials. N > 0 = stay on a side until the mouse has N correct trials there, then switch (wrong trials and misses repeat the side).")]
+    [Description("Blocks mode only. 0 = blocks of exactly MaxRepeats trials. N > 0 = a block lasts at least MaxRepeats trials AND until the mouse has N correct trials on that side (wrong trials and misses keep the side).")]
     public int CorrectToSwitch { get; set; }
 
     [Browsable(false)]
@@ -897,7 +897,7 @@ public class TwoAfcTask
         }
 
         // Picks the next sample side, never more than MaxRepeats of the same side in a row.
-        // Blocks with CorrectToSwitch > 0: stay on the side until it has that many correct trials.
+        // Blocks with CorrectToSwitch > 0: stay on the side for at least MaxRepeats trials and until it has that many correct trials.
         // AntiBias: see TwoAfcTask.AntiBiasSide.
         int ChooseSide()
         {
@@ -911,7 +911,8 @@ public class TwoAfcTask
                 sidePLeft = pl; sideReason = why;
             }
             else if (p.SideSequence == SideSequenceMode.Blocks && p.CorrectToSwitch > 0)
-                side = lastSide < 0 ? random.Next(2) : blockCorrect >= p.CorrectToSwitch ? 1 - lastSide : lastSide;
+                side = lastSide < 0 ? random.Next(2)
+                     : blockCorrect >= p.CorrectToSwitch && runLength >= max ? 1 - lastSide : lastSide;   // at least MaxRepeats trials AND CorrectToSwitch correct
             else if (runLength >= max) side = 1 - lastSide;                  // run is full: switch
             else if (p.SideSequence == SideSequenceMode.Blocks && runLength > 0) side = lastSide;  // fill the block
             else side = random.Next(2);
@@ -1094,7 +1095,7 @@ public class TwoAfcTask
             string recent = recentN > 0 ? (100.0 * recentC / recentN).ToString("0") + "%" : "-";
             string block = "";
             if (p.SideSequence == SideSequenceMode.Blocks && p.CorrectToSwitch > 0 && lastSide >= 0)
-                block = string.Format("   |   Block {0}: {1}/{2} correct", SideNames[lastSide], blockCorrect, p.CorrectToSwitch);
+                block = string.Format("   |   Block {0}: trial {1} (min {2}), {3}/{4} correct", SideNames[lastSide], runLength, Math.Max(1, p.MaxRepeats), blockCorrect, p.CorrectToSwitch);
             else if (p.SideSequence == SideSequenceMode.AntiBias && !double.IsNaN(sidePLeft))
                 block = string.Format(CultureInfo.InvariantCulture, "   |   Anti-bias P(L) {0:0.00}, side by {1}", sidePLeft, sideReason);
             string status = string.Format(

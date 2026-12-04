@@ -141,7 +141,7 @@ public class OdorTwoAfcTask
     public TwoAfcTask.SideSequenceMode SideSequence { get; set; }
 
     [Category("Trials")]
-    [Description("Blocks mode only. 0 = blocks of MaxRepeats trials. N > 0 = stay on a side until N correct trials there.")]
+    [Description("Blocks mode only. 0 = blocks of exactly MaxRepeats trials. N > 0 = a block lasts at least MaxRepeats trials AND until N correct trials on that side.")]
     public int CorrectToSwitch { get; set; }
 
     [Category("Logging")]
@@ -832,7 +832,8 @@ public class OdorTwoAfcTask
                 sidePLeft = pl; sideReason = why;
             }
             else if (p.SideSequence == TwoAfcTask.SideSequenceMode.Blocks && p.CorrectToSwitch > 0)
-                side = lastSide < 0 ? random.Next(2) : blockCorrect >= p.CorrectToSwitch ? 1 - lastSide : lastSide;
+                side = lastSide < 0 ? random.Next(2)
+                     : blockCorrect >= p.CorrectToSwitch && runLength >= max ? 1 - lastSide : lastSide;   // at least MaxRepeats trials AND CorrectToSwitch correct
             else if (runLength >= max) side = 1 - lastSide;
             else if (p.SideSequence == TwoAfcTask.SideSequenceMode.Blocks && runLength > 0) side = lastSide;
             else side = random.Next(2);
@@ -968,7 +969,7 @@ public class OdorTwoAfcTask
             string recent = recentN > 0 ? (100.0 * recentC / recentN).ToString("0") + "%" : "-";
             string block = "";
             if (p.SideSequence == TwoAfcTask.SideSequenceMode.Blocks && p.CorrectToSwitch > 0 && lastSide >= 0)
-                block = string.Format("   |   Block {0}: {1}/{2} correct", SideNames[lastSide], blockCorrect, p.CorrectToSwitch);
+                block = string.Format("   |   Block {0}: trial {1} (min {2}), {3}/{4} correct", SideNames[lastSide], runLength, Math.Max(1, p.MaxRepeats), blockCorrect, p.CorrectToSwitch);
             else if (p.SideSequence == TwoAfcTask.SideSequenceMode.AntiBias && !double.IsNaN(sidePLeft))
                 block = string.Format(CultureInfo.InvariantCulture, "   |   Anti-bias P(L) {0:0.00}, side by {1}", sidePLeft, sideReason);
             string odorNow = odorOnL || odorOnR ? "   |   ODOR ON: " + (odorOnL ? "L" : "") + (odorOnR ? "R" : "") : "";
