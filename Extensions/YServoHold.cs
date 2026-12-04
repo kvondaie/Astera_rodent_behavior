@@ -16,8 +16,10 @@ using Harp.Behavior;
 
 public sealed class YServoHold : IDisposable
 {
-    // Seconds the Y servo keeps getting pulses after a move. 0 = never switch off (old behavior).
-    public static double HoldSeconds = 5;
+    // Seconds the Y servo keeps getting pulses after a move. 0 = never switch off (always on).
+    // Set to 0 on 2026-12-04: switching pulses off made Y fight the +/-5 buttons in the window
+    // (it jumped away once pulses stopped), which was worse than the spout-move twitch.
+    public static double HoldSeconds = 0;
 
     readonly Action<HarpMessage> send;
     readonly object gate;
