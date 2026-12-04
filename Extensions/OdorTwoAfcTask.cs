@@ -1,5 +1,7 @@
 // Odor-cued 2AFC lick task for the Harp Behavior board (copied from TwoAfcTask, 2026-12-02).
 // No water sample: the cue is odor from the left or right needle while the spouts are out of reach.
+// Optional training aid (AutoWaterMs > 0, added 2026-12-04): a free drop on the CORRECT spout when the
+// odor starts; the normal reward after a correct choice still follows. Logged per trial (AutoWaterMs).
 //
 // Trial timeline. Time 0 = the moment the spouts start moving in (the response starts).
 //   PreTrial : spouts fully retracted, both odor valves on blank, wait PreTrialSeconds.
@@ -81,6 +83,7 @@ public class OdorTwoAfcTask
         ConsumeSeconds = 2.0;
         TimeoutSeconds = 2.0;
         RewardDropMs = 40;
+        AutoWaterMs = 0;
         MaxRepeats = 3;
         SideSequence = TwoAfcTask.SideSequenceMode.Random;
         CorrectToSwitch = 0;
@@ -131,6 +134,10 @@ public class OdorTwoAfcTask
     [Category("Reward")]
     [Description("Valve open time (ms) for the reward after a correct choice (scaled per port by rig_valves.txt).")]
     public int RewardDropMs { get; set; }
+
+    [Category("Reward")]
+    [Description("Auto water: a free drop (valve ms, scaled by rig_valves.txt) on the CORRECT side's spout when the odor starts, so the mouse finds water where the odor came from. 0 = off. The normal reward after a correct choice still follows.")]
+    public int AutoWaterMs { get; set; }
 
     [Category("Trials")]
     [Description("Most trials in a row that can have the same odor side.")]
@@ -214,7 +221,8 @@ public class OdorTwoAfcTask
         double odorActual = double.NaN;
         bool trialOdorOn;             // this trial's odor is on and its duration not yet measured
         bool trialOdorStarted;        // this trial's odor has come on (choices count only after this)
-        double trialOdorSec, trialOnsetSec;   // odor duration / onset this trial actually used (for the log)
+        double trialOdorSec, trialOnsetSec;
+        int trialAutoWaterMs;   // auto water given this trial (ms, 0 = none)   // odor duration / onset this trial actually used (for the log)
         int preOdorLicksL, preOdorLicksR;     // response licks before the odor started (positive onset only)
         // The odor runs on its own timer, separate from the trial state machine, so it can start
         // before or after the spouts move and end independently of the choice.
@@ -233,7 +241,7 @@ public class OdorTwoAfcTask
         int phase = PhaseOther;
 
         // Workflow values at startup = defaults for new mice and for settings a mouse file lacks.
-        readonly int dRetracted, dExtended, dWait, dY, dDrop, dMaxRepeats, dCorrectToSwitch;
+        readonly int dRetracted, dExtended, dWait, dY, dDrop, dAuto, dMaxRepeats, dCorrectToSwitch;
         readonly double dPreTrial, dOdor, dOnset, dResponse, dConsume, dTimeout;
         readonly TwoAfcTask.SideSequenceMode dSideSequence;
 
@@ -242,7 +250,7 @@ public class OdorTwoAfcTask
             p = parameters;
             output = observer;
             dRetracted = p.RetractedPosition; dExtended = p.ExtendedPosition; dWait = p.WaitPosition; dY = p.YPosition;
-            dDrop = p.RewardDropMs; dMaxRepeats = p.MaxRepeats; dCorrectToSwitch = p.CorrectToSwitch;
+            dDrop = p.RewardDropMs; dAuto = p.AutoWaterMs; dMaxRepeats = p.MaxRepeats; dCorrectToSwitch = p.CorrectToSwitch;
             dPreTrial = p.PreTrialSeconds; dOdor = p.OdorSeconds; dOnset = p.OdorOnsetSeconds;
             dResponse = p.ResponseWindowSeconds; dConsume = p.ConsumeSeconds; dTimeout = p.TimeoutSeconds;
             dSideSequence = p.SideSequence;
@@ -252,7 +260,7 @@ public class OdorTwoAfcTask
         void ApplyDefaults()
         {
             p.RetractedPosition = dRetracted; p.ExtendedPosition = dExtended; p.WaitPosition = dWait; p.YPosition = dY;
-            p.RewardDropMs = dDrop; p.MaxRepeats = dMaxRepeats; p.CorrectToSwitch = dCorrectToSwitch;
+            p.RewardDropMs = dDrop; p.AutoWaterMs = dAuto; p.MaxRepeats = dMaxRepeats; p.CorrectToSwitch = dCorrectToSwitch;
             p.PreTrialSeconds = dPreTrial; p.OdorSeconds = dOdor; p.OdorOnsetSeconds = dOnset;
             p.ResponseWindowSeconds = dResponse; p.ConsumeSeconds = dConsume; p.TimeoutSeconds = dTimeout;
             p.SideSequence = dSideSequence;
@@ -269,6 +277,7 @@ public class OdorTwoAfcTask
         public int WaitPositionSetting { get { return p.WaitPosition; } }
         public int YPosition { get { return p.YPosition; } }
         public int RewardDropMs { get { return p.RewardDropMs; } }
+        public int AutoWaterMs { get { return p.AutoWaterMs; } }
         public double PreTrialSeconds { get { return p.PreTrialSeconds; } }
         public double OdorSeconds { get { return p.OdorSeconds; } }
         public double OdorOnsetSeconds { get { return p.OdorOnsetSeconds; } }
@@ -331,6 +340,16 @@ public class OdorTwoAfcTask
                 p.CorrectToSwitch = Math.Max(0, correctToSwitch);
                 SaveSettings();
                 UpdateWindow();
+            }
+        }
+
+        public void SetAutoWater(int ms)
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                p.AutoWaterMs = Math.Max(0, ms);
+                SaveSettings();
             }
         }
 
@@ -448,6 +467,7 @@ public class OdorTwoAfcTask
                     case "WaitPosition": if (v == 0 || (v >= 1000 && v <= 2000)) p.WaitPosition = v; break;
                     case "YPosition": if (v >= 1000 && v <= 2000) p.YPosition = v; break;
                     case "RewardDropMs": if (v >= 0) p.RewardDropMs = v; break;
+                    case "AutoWaterMs": if (v >= 0) p.AutoWaterMs = v; break;
                     case "Mode": if (v >= 0 && v < ModeNames.Length) mode = v; break;
                     case "PreTrialSeconds": if (d >= 0) p.PreTrialSeconds = d; break;
                     case "OdorSeconds": if (d >= 0) p.OdorSeconds = d; break;
@@ -478,6 +498,7 @@ public class OdorTwoAfcTask
                     "WaitPosition=" + p.WaitPosition.ToString(ci) + "   # spouts during odor + delay; 0 = fully retracted",
                     "YPosition=" + p.YPosition.ToString(ci) + "   # medial-lateral motor (DO3)",
                     "RewardDropMs=" + p.RewardDropMs.ToString(ci),
+                    "AutoWaterMs=" + p.AutoWaterMs.ToString(ci) + "   # free drop on the correct spout at odor start; 0 = off",
                     "Mode=" + mode.ToString(ci) + "   # 0 = odor 2AFC, 1 = lick for water",
                     "PreTrialSeconds=" + p.PreTrialSeconds.ToString(ci),
                     "OdorSeconds=" + p.OdorSeconds.ToString(ci),
@@ -579,7 +600,7 @@ public class OdorTwoAfcTask
             log.WriteLine("Trial,MouseID,Mode,OdorSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialEnd,"
                 + "PreTrialSec,OdorSec,OdorOnsetSec,OdorEndSec,ChoiceFromOdorOnSec,ResponseSec,ConsumeSec,TimeoutSec,OdorOnPc,"
                 + "RewardDropMs,RetractedPos,ExtendedPos,WaitPos,YPos,SideSequence,MaxRepeats,CorrectToSwitch,AntiBiasPLeft,SideRule,"
-                + "OdorLicksL,OdorLicksR,DelayLicksL,DelayLicksR,PreOdorLicksL,PreOdorLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides");
+                + "OdorLicksL,OdorLicksR,DelayLicksL,DelayLicksR,PreOdorLicksL,PreOdorLicksR,SaveVideo,ValveScaleL,ValveScaleR,AutoWaterMs,Sides");
             // Times (s) are relative to the spouts starting to move in (= response start), except
             // ChoiceFromOdorOnSec. Exact odor on/off times (Harp clock) are in odor_events_*.csv.
             log.Flush();
@@ -633,6 +654,7 @@ public class OdorTwoAfcTask
                 TwoAfcTask.SaveVideoNow ? "1" : "0",
                 RigValves.Scale(0).ToString("0.###", ci),
                 RigValves.Scale(1).ToString("0.###", ci),
+                odorTrial ? trialAutoWaterMs.ToString(ci) : "",
                 RigSides.Convention
             }));
             log.Flush();
@@ -808,6 +830,7 @@ public class OdorTwoAfcTask
             OdorOff(false);
             odorLicksL = odorLicksR = delayLicksL = delayLicksR = preOdorLicksL = preOdorLicksR = 0;
             odorActual = double.NaN;
+            trialAutoWaterMs = 0;
             trialOdorOn = false;
             trialOdorStarted = false;
             trialMode = mode;
@@ -873,6 +896,11 @@ public class OdorTwoAfcTask
             trialOdorOn = true;
             trialOdorStarted = true;
             SetOdor(odorSide, true);
+            if (p.AutoWaterMs > 0 && trialMode == ModeOdor2Afc)
+            {
+                trialAutoWaterMs = p.AutoWaterMs;
+                Valve(odorSide, p.AutoWaterMs);   // auto water: free drop on the correct spout
+            }
             OdorAfter(trialOdorSec, EndOdor);
             UpdateWindow();
         }
@@ -1071,7 +1099,7 @@ public class OdorTwoAfcTask
         readonly Button goRetracted, goExtended, goWait;
         readonly TextBox mouseBox, weightBeforeBox, weightAfterBox;
         readonly Label weightInfo, timingInfo;
-        readonly NumericUpDown dropBox;
+        readonly NumericUpDown dropBox, autoWaterBox;
         readonly ComboBox modeBox, sideBox;
         readonly NumericUpDown preTrialBox, odorBox, onsetBox, responseBox, consumeBox, timeoutBox;
         readonly NumericUpDown repeatsBox, switchBox;
@@ -1181,7 +1209,9 @@ public class OdorTwoAfcTask
             mouseBox.Leave += delegate { CommitMouse(); };
             dropBox = new NumericUpDown { Minimum = 0, Maximum = 1000, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(0, Math.Min(1000, session.RewardDropMs)) };
             dropBox.ValueChanged += delegate { if (!loading) session.SetDrop((int)dropBox.Value); };
-            mouseRow.Controls.AddRange(new Control[] { MakeLabel("Mouse ID"), mouseBox, MakeLabel("     Reward drop (ms)"), dropBox });
+            autoWaterBox = new NumericUpDown { Minimum = 0, Maximum = 1000, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(0, Math.Min(1000, session.AutoWaterMs)) };
+            autoWaterBox.ValueChanged += delegate { if (!loading) session.SetAutoWater((int)autoWaterBox.Value); };
+            mouseRow.Controls.AddRange(new Control[] { MakeLabel("Mouse ID"), mouseBox, MakeLabel("     Reward drop (ms)"), dropBox, MakeLabel("     Auto water (ms, 0 = off)"), autoWaterBox });
 
             // Weights.
             var weightRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
@@ -1311,6 +1341,7 @@ public class OdorTwoAfcTask
             waitBox.Value = Math.Max(0, Math.Min(2000, session.WaitPositionSetting));
             yBox.Value = Math.Max(1000, Math.Min(2000, session.YPosition));
             dropBox.Value = Math.Max(0, Math.Min(1000, session.RewardDropMs));
+            autoWaterBox.Value = Math.Max(0, Math.Min(1000, session.AutoWaterMs));
             modeBox.SelectedIndex = session.Mode;
             preTrialBox.Value = (decimal)Math.Max(0, Math.Min(120, session.PreTrialSeconds));
             odorBox.Value = (decimal)Math.Max(0, Math.Min(120, session.OdorSeconds));
