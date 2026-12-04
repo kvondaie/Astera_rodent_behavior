@@ -1448,7 +1448,12 @@ public class OrderTask
         void Retract() { Servo(p.RetractedPosition); }
         void Extend() { Servo(p.ExtendedPosition); }
         void Servo(int pulse) { Send(ServoMotor2Pulse.FromPayload(MessageType.Write, (ushort)pulse)); }
-        void MoveY() { Send(ServoMotor3Pulse.FromPayload(MessageType.Write, (ushort)p.YPosition)); }
+        void MoveY()
+        {
+            if (yHold == null) yHold = new YServoHold(Send, gate);
+            yHold.Move(p.YPosition);   // pulses switch off after YServoHold.HoldSeconds
+        }
+        YServoHold yHold;
 
         void Valve(int port, int ms)
         {
@@ -1466,6 +1471,7 @@ public class OrderTask
             {
                 if (disposed) return;
                 disposed = true;
+                if (yHold != null) yHold.Dispose();
                 timer.Dispose();
                 if (controlTimer != null) controlTimer.Dispose();
                 if (events != null) events.Dispose();

@@ -1020,9 +1020,12 @@ public class OdorTwoAfcTask
             Send(ServoMotor2Pulse.FromPayload(MessageType.Write, (ushort)pulse));
         }
 
+        YServoHold yHold;
+
         void MoveY()
         {
-            Send(ServoMotor3Pulse.FromPayload(MessageType.Write, (ushort)p.YPosition));
+            if (yHold == null) yHold = new YServoHold(Send, gate);
+            yHold.Move(p.YPosition);   // pulses switch off after YServoHold.HoldSeconds
         }
 
         void Valve(int side, int ms)
@@ -1046,6 +1049,7 @@ public class OdorTwoAfcTask
                 // Leave the odor lines on blank before the workflow lets go of the board.
                 if (boardReady) { try { OdorOff(true); } catch { } }
                 disposed = true;
+                if (yHold != null) yHold.Dispose();
                 timer.Dispose();
                 odorTimer.Dispose();
                 if (log != null) log.Dispose();

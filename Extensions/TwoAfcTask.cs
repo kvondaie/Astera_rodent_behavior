@@ -1126,9 +1126,12 @@ public class TwoAfcTask
             Send(ServoMotor2Pulse.FromPayload(MessageType.Write, (ushort)pulse));
         }
 
+        YServoHold yHold;
+
         void MoveY()
         {
-            Send(ServoMotor3Pulse.FromPayload(MessageType.Write, (ushort)p.YPosition));
+            if (yHold == null) yHold = new YServoHold(Send, gate);
+            yHold.Move(p.YPosition);   // pulses switch off after YServoHold.HoldSeconds
         }
 
         void Valve(int side, int ms)
@@ -1150,6 +1153,7 @@ public class TwoAfcTask
             {
                 if (disposed) return;
                 disposed = true;
+                if (yHold != null) yHold.Dispose();
                 timer.Dispose();
                 if (log != null) log.Dispose();
             }
