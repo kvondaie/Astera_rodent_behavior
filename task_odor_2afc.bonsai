@@ -32,14 +32,14 @@
           <p1:WaitPosition>0</p1:WaitPosition>
           <p1:YPosition>1070</p1:YPosition>
           <p1:PreTrialSeconds>2</p1:PreTrialSeconds>
-          <p1:OdorSeconds>1</p1:OdorSeconds>
-          <p1:SpoutDelaySeconds>0</p1:SpoutDelaySeconds>
+          <p1:OdorSeconds>2</p1:OdorSeconds>
+          <p1:SpoutDelaySeconds>-0.5</p1:SpoutDelaySeconds>
           <p1:ResponseWindowSeconds>15</p1:ResponseWindowSeconds>
           <p1:ConsumeSeconds>2</p1:ConsumeSeconds>
           <p1:TimeoutSeconds>2</p1:TimeoutSeconds>
           <p1:RewardDropMs>40</p1:RewardDropMs>
           <p1:MaxRepeats>3</p1:MaxRepeats>
-          <p1:SideSequence>Random</p1:SideSequence>
+          <p1:SideSequence>AntiBias</p1:SideSequence>
           <p1:CorrectToSwitch>0</p1:CorrectToSwitch>
           <p1:SaveVideo>true</p1:SaveVideo>
           <p1:TrialLogFile>odor_trials.csv</p1:TrialLogFile>
