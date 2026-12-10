@@ -32,18 +32,18 @@
           <p1:YPosition>1070</p1:YPosition>
           <p1:PreTrialSeconds>1.6</p1:PreTrialSeconds>
           <p1:Drop1Ms>20</p1:Drop1Ms>
-          <p1:Drop2Ms>0</p1:Drop2Ms>
+          <p1:Drop2Ms>20</p1:Drop2Ms>
           <p1:Drop1LeadSeconds>0.6</p1:Drop1LeadSeconds>
-          <p1:DrinkLicks>2</p1:DrinkLicks>
+          <p1:DrinkLicks>1</p1:DrinkLicks>
           <p1:DrinkWindowSeconds>15</p1:DrinkWindowSeconds>
-          <p1:GapSeconds>1</p1:GapSeconds>
+          <p1:GapSeconds>0.5</p1:GapSeconds>
           <p1:AfterDrinkSeconds>1.5</p1:AfterDrinkSeconds>
           <p1:DelaySeconds>0.3</p1:DelaySeconds>
           <p1:ChoiceWindowSeconds>15</p1:ChoiceWindowSeconds>
           <p1:LicksToChoose>1</p1:LicksToChoose>
           <p1:TargetRule>0</p1:TargetRule>
           <p1:RewardMs>80</p1:RewardMs>
-          <p1:ReportBoth>false</p1:ReportBoth>
+          <p1:ReportBoth>true</p1:ReportBoth>
           <p1:Reward2Ms>40</p1:Reward2Ms>
           <p1:Licks2ToChoose>1</p1:Licks2ToChoose>
           <p1:Item2WindowSeconds>2</p1:Item2WindowSeconds>

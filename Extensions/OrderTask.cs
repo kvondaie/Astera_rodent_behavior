@@ -11,6 +11,7 @@
 //              must lick that port DrinkLicks times (within DrinkWindowSeconds of the extend).
 //   Drink 2  : (Drop2Ms > 0) GapSeconds after drink 1 is done, drop 2 on the other port; the mouse must
 //              lick it DrinkLicks times within DrinkWindowSeconds.
+//              OneDropFraction of new trials skip drop 2 (mixed in at random; a repeat keeps its kind).
 //              A drop not drunk in time = "DrinkMiss": retract, timeout, and the same trial is repeated.
 //              DrinkLicks = 0: no licks needed, the spout just stays out with the drop (like the 2AFC sample).
 //   Delay    : AfterDrinkSeconds after the last drink, the spout retracts for DelaySeconds.
@@ -78,19 +79,22 @@ public class OrderTask
         ExtendedPosition = 1900;
         YPosition = 1070;
         PreTrialSeconds = 1.6;
+        // Defaults (2026-12-04): the two-drop sequence. Drop 1 lands as the spout arrives, drop 2 on the
+        // other port shortly after the first lick, retract, then lick both in the same order.
         Drop1Ms = 20;
-        Drop2Ms = 0;
+        Drop2Ms = 20;
+        OneDropFraction = 0.33;
         Drop1LeadSeconds = 0.6;
-        DrinkLicks = 2;
-        DrinkWindowSeconds = 10;
-        GapSeconds = 1.0;
-        AfterDrinkSeconds = 0.5;
+        DrinkLicks = 1;
+        DrinkWindowSeconds = 15;
+        GapSeconds = 0.5;
+        AfterDrinkSeconds = 1.5;
         DelaySeconds = 0.3;
         ChoiceWindowSeconds = 15;
         LicksToChoose = 1;
         TargetRule = 0;
         RewardMs = 80;
-        ReportBoth = false;
+        ReportBoth = true;
         Reward2Ms = 40;
         Licks2ToChoose = 1;
         Item2WindowSeconds = 2;
@@ -105,13 +109,13 @@ public class OrderTask
         StepUpAt = 0.75;
         StepMinSide = 0.6;
         StepDownAt = 0;
-        CorrectionMs = 0;
-        RescueAfterSameSide = 0;
+        CorrectionMs = 0;   // off: it paid the reversed sequence (user, 2026-12-04)
+        RescueAfterSameSide = 6;
         RescueCorrect = 2;
         RescueMaxTrials = 10;
-        StopAfterMisses = 0;
+        StopAfterMisses = 5;
         CorrectionWindowSeconds = 5;
-        AntiBiasMaxP = 1;
+        AntiBiasMaxP = 0.67;
         ControlFile = @"control\order_control.txt";
         SaveVideo = true;
         TrialLogFile = "order_trials.csv";
@@ -131,6 +135,8 @@ public class OrderTask
     public int Drop1Ms { get; set; }
     [Category("Drinks")] [Description("Valve open time (ms) for drop 2 (other port). 0 = one drink only (2AFC).")]
     public int Drop2Ms { get; set; }
+    [Category("Drinks")] [Description("Share of new trials (0-1) that get drop 1 only, mixed in at random, to check the mouse uses the sample. 0 = every trial has both drops (when Drop2Ms > 0).")]
+    public double OneDropFraction { get; set; }
     [Category("Drinks")] [Description("Seconds from drop 1 to the spout extending for drink 1.")]
     public double Drop1LeadSeconds { get; set; }
     [Category("Drinks")] [Description("Licks on the port after its drop that count as having drunk it.")]
@@ -320,6 +326,7 @@ public class OrderTask
                 case "PreTrialSeconds": ok = v >= 0; if (ok) p.PreTrialSeconds = v; break;
                 case "Drop1Ms": ok = i >= 0 && i <= 1000; if (ok) p.Drop1Ms = i; break;
                 case "Drop2Ms": ok = i >= 0 && i <= 1000; if (ok) p.Drop2Ms = i; break;
+                case "OneDropFraction": ok = v >= 0 && v <= 1; if (ok) p.OneDropFraction = v; break;
                 case "Drop1LeadSeconds": ok = v >= 0; if (ok) p.Drop1LeadSeconds = v; break;
                 case "DrinkLicks": ok = i >= 0; if (ok) p.DrinkLicks = i; break;
                 case "DrinkWindowSeconds": ok = v > 0; if (ok) p.DrinkWindowSeconds = v; break;
@@ -400,6 +407,7 @@ public class OrderTask
                     "PreTrialSeconds=" + p.PreTrialSeconds.ToString(ci) + "   # retracted before drop 1",
                     "Drop1Ms=" + p.Drop1Ms.ToString(ci) + "   # drink 1 (first port)",
                     "Drop2Ms=" + p.Drop2Ms.ToString(ci) + "   # drink 2 (other port); 0 = one drink (2AFC)",
+                    "OneDropFraction=" + p.OneDropFraction.ToString(ci) + "   # share of new trials with drop 1 only (mixed in); 0 = none",
                     "Drop1LeadSeconds=" + p.Drop1LeadSeconds.ToString(ci) + "   # drop 1 -> spout extends",
                     "DrinkLicks=" + p.DrinkLicks.ToString(ci) + "   # licks that count as drinking a drop; 0 = none needed (spout just stays out AfterDrinkSeconds)",
                     "DrinkWindowSeconds=" + p.DrinkWindowSeconds.ToString(ci) + "   # time to drink each drop; else DrinkMiss (repeated)",
@@ -704,7 +712,7 @@ public class OrderTask
             events = new StreamWriter(eventsPath);
             events.WriteLine("PcTime,HarpSeconds,Trial,Event,Port,Phase,Target");
             events.Flush();
-            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP,Sides");
+            log.WriteLine("Trial,MouseID,Sequence,FirstPort,SecondPort,Target,TargetRule,Outcome,Choice,ChoiceSec,ChoiceHarpSeconds,FirstLick,FirstLickSec,FirstLickHarpSeconds,Item2,Item2Sec,TrialStart,Drop1Time,Drop1Ms,Drink1Sec,Drink1HarpSeconds,Drop2Time,Drop2Ms,Drink2Sec,Drink2HarpSeconds,ChoiceStart,Drop1LeadSec,DrinkLicks,DrinkWindowSec,GapSec,AfterDrinkSec,DelaySec,LicksToChoose,ChoiceWindowSec,RewardMs,ReportBoth,Reward2Ms,Licks2ToChoose,Item2WindowSec,PreTrialSec,ConsumeSec,TimeoutSec,Drink1LicksL,Drink1LicksR,Drink2LicksL,Drink2LicksR,DelayLicksL,DelayLicksR,ChoiceLicksL,ChoiceLicksR,RetractedPos,ExtendedPos,YPos,SideSequence,MaxRepeats,AntiBiasPLeft,SideRule,Repeat,StepParam,StepIndex,StepValue,SaveVideo,ValveScaleL,ValveScaleR,Corrected,CorrectionSec,CorrectionMs,AntiBiasMaxP,Sides,OneDropFraction");
             log.Flush();
         }
 
@@ -1061,9 +1069,11 @@ public class OrderTask
             trial++;
             phase = PhaseOther;
             trialStart = DateTime.Now;
-            twoDrinks = p.Drop2Ms > 0;
             ruleUsed = p.TargetRule;
             isRepeat = repeatPending && first >= 0;
+            // a repeat keeps the repeated trial's one-/two-drop kind; a new trial draws it
+            if (!isRepeat) twoDrinks = p.Drop2Ms > 0 && !(p.OneDropFraction > 0 && random.NextDouble() < p.OneDropFraction);
+            else twoDrinks = twoDrinks && p.Drop2Ms > 0;
             if (!isRepeat)
             {
                 target = ChooseTarget();
@@ -1397,7 +1407,8 @@ public class OrderTask
                 Num(correctionSec, "0.000"),
                 p.CorrectionMs.ToString(ci),
                 p.AntiBiasMaxP.ToString("0.##", ci),
-                RigSides.Convention
+                RigSides.Convention,
+                p.OneDropFraction.ToString("0.##", ci)
             }));
             log.Flush();
         }
@@ -1620,6 +1631,7 @@ public class OrderTask
             {
                 MakeLabel("Drop 1 (ms)"), Ms(t => t.Drop1Ms, (t, v) => t.Drop1Ms = (int)v),
                 MakeLabel("  Drop 2 (ms, 0 = none)"), Ms(t => t.Drop2Ms, (t, v) => t.Drop2Ms = (int)v),
+                MakeLabel("  One-drop share"), Box(0, 1, 0.05m, 2, 60, t => t.OneDropFraction, (t, v) => t.OneDropFraction = v),
                 MakeLabel("  Drop 1 -> spout (s)"), Seconds(t => t.Drop1LeadSeconds, (t, v) => t.Drop1LeadSeconds = v),
                 MakeLabel("  Licks to drink"), Box(0, 50, 1, 0, 50, t => t.DrinkLicks, (t, v) => t.DrinkLicks = (int)v),
                 MakeLabel("  Drink window (s)"), Seconds(t => t.DrinkWindowSeconds, (t, v) => t.DrinkWindowSeconds = v)

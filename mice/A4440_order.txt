@@ -3,18 +3,19 @@ ExtendedPosition=1900
 YPosition=1120   # medial-lateral motor (DO3)
 PreTrialSeconds=1.6   # retracted before drop 1
 Drop1Ms=20   # drink 1 (first port)
-Drop2Ms=0   # drink 2 (other port); 0 = one drink (2AFC)
+Drop2Ms=20   # drink 2 (other port); 0 = one drink (2AFC)
+OneDropFraction=0.33   # share of new trials with drop 1 only (mixed in); 0 = none
 Drop1LeadSeconds=0.6   # drop 1 -> spout extends
-DrinkLicks=0   # licks that count as drinking a drop; 0 = none needed (spout just stays out AfterDrinkSeconds)
+DrinkLicks=1   # licks that count as drinking a drop; 0 = none needed (spout just stays out AfterDrinkSeconds)
 DrinkWindowSeconds=15   # time to drink each drop; else DrinkMiss (repeated)
-GapSeconds=1   # drink 1 done -> drop 2
-AfterDrinkSeconds=2   # last drink done -> spout retracts
+GapSeconds=0.5   # drink 1 done -> drop 2
+AfterDrinkSeconds=1.5   # last drink done -> spout retracts
 DelaySeconds=0.3   # retracted before the choice
 ChoiceWindowSeconds=15
 LicksToChoose=1
 TargetRule=0   # 0 = port drunk first is right, 1 = port drunk last
 RewardMs=80
-ReportBoth=0   # 1 = after a right choice, the other port pays Reward2Ms
+ReportBoth=1   # 1 = after a right choice, the other port pays Reward2Ms
 Reward2Ms=40
 Licks2ToChoose=1
 Item2WindowSeconds=2
@@ -23,7 +24,7 @@ TimeoutSeconds=2   # after wrong / miss / drink miss
 MaxRepeats=3
 SideSequence=2   # target port: 0 = random, 1 = blocks, 2 = anti-bias
 AntiBiasMaxP=0.67   # anti-bias never above this for one side; 1 = no cap
-CorrectionMs=20   # after wrong: target still pays this if licked in time; 0 = off
+CorrectionMs=0   # after wrong: target still pays this if licked in time; 0 = off
 CorrectionWindowSeconds=5
 RescueAfterSameSide=6   # this many choices in a row on one port -> trials on the other port; 0 = off
 RescueCorrect=2   # right answers there that end the rescue

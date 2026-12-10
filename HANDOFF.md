@@ -163,6 +163,14 @@ Both spouts are dry at the choice. With `Drop2Ms` = 0 it is the 2AFC (one drink,
   next trial.
 - Outcomes: Correct, Wrong, Miss, FirstOnly (ReportBoth), DrinkMiss (a drop not drunk in
   `DrinkWindowSeconds`; the same trial is repeated so the leftover drop stays on the right port).
+- **Defaults since 2026-12-04 = the two-drop sequence, for all mice:** drop 1 (20 ms) 0.6 s before the spout
+  extends, 1 lick drinks it, drop 2 (20 ms) on the other port 0.5 s after that lick, 1 lick drinks it, retract
+  1.5 s later, 0.3 s delay, then `ReportBoth` (first port pays 80 ms, then the other 40 ms; starting on the
+  wrong port pays nothing; `CorrectionMs` is 0 since 2026-12-04 evening, because the correction drop paid
+  the reversed sequence). `OneDropFraction` (0.33) mixes in drop-1-only trials at
+  random to show whether the mouse uses the sample. Safety defaults on: rescue 6, stop after 5 misses,
+  anti-bias cap 0.67. `mice\A4440_order.txt` and `A4438_order.txt` updated to match.
+  `tools\order_watch\order_report.ps1` splits one-drop / two-drop trials.
 - A4440 curriculum (2026-11-25): first try (drink step required, uncapped anti-bias) failed: she went right on every choice. Stage 1 is now 2AFC-like: DrinkLicks 0, CorrectionMs 20 (target still pays a small drop after a wrong choice), AntiBiasMaxP 0.67, steps off. Once she is above 75% on both sides, bring back DrinkLicks, then raise Drop2Ms in steps.
 - Safety rules in the task (2026-11-25): `RescueAfterSameSide` (A4440: 6) choices in a row on one port switch
   the target to the other port until `RescueCorrect` (2) right there, at most `RescueMaxTrials` (10);
