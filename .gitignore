@@ -1,14 +1,21 @@
-.venv/
-__pycache__/
-*.pyc
-*.log
-.DS_Store
-uv.lock
-
-# recordings never go in the repo
-*.png
-*.mp4
-*.mkv
+# Data lives on Google Drive ("Harp behavior data"), not in git.
 *.avi
-*_frames.csv
-sessions.csv
+*.csv
+!mice/*.txt
+
+# Generated analysis pages (rebuild with analysis/make_raster.ps1)
+analysis/raster_A*.html
+
+# Bonsai editor window state (per machine)
+.bonsai/Settings/
+
+# Build outputs
+*.exe
+*.dll
+*.pdb
+bin/
+obj/
+
+# Large reference / scratch files
+*.pdf
+mice/test*.txt
