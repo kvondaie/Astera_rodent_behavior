@@ -24,7 +24,7 @@
 //                     Window runs out -> "FirstOnly", retract, next trial.
 //       first choice = side 2 -> no water, retract, TimeoutSeconds ("Wrong").
 //     Easy trials (LL, RR): first choice = side 1 -> Reward1Ms there. Then (2026-12-17, user) the
-//       first lick on the SAME port at least 1/7 s (EasyDrop2Seconds) after the rewarded lick ->
+//       first lick on the SAME port at least EasyDrop2Seconds (default 1.5/7 s) after the rewarded lick ->
 //       Reward2Ms, ConsumeSeconds ("Correct"). Other-port licks are ignored. No such lick within
 //       ItemTwoWindowSeconds -> "FirstOnly". First choice = the other side -> no water, timeout ("Wrong").
 //       (Before 2026-12-17 easy trials paid one drop and ended there.)
@@ -93,6 +93,7 @@ public class OdorSequenceTask
         TimeoutSeconds = 2.0;
         LicksToChoose = 1;
         Licks2ToChoose = 1;
+        EasyDrop2Seconds = 1.5 / 7.0;
         Reward1Ms = 80;
         Reward2Ms = 80;
         AutoWaterMs = 0;
@@ -159,6 +160,10 @@ public class OdorSequenceTask
     [Category("Choice")]
     [Description("Hard trials: licks in a row on the second port that pay Reward 2.")]
     public int Licks2ToChoose { get; set; }
+
+    [Category("Choice")]
+    [Description("Easy trials: the first lick on the same port at least this long (s) after the drop-1 lick pays Reward 2. Licks come about 1/7 s apart; default 1.5/7 s.")]
+    public double EasyDrop2Seconds { get; set; }
 
     [Category("Reward")]
     [Description("Valve open time (ms) after a correct first choice (scaled per port by rig_valves.txt).")]
@@ -262,9 +267,6 @@ public class OdorSequenceTask
         // valve opened. On these trials odor 2 is probably at the nose, so they show whether the mouse
         // holds odor 1 in mind (A4438 at -2.5: 89% right before 0.2 s, 57% after).
         const double LateLickSeconds = 0.2;
-        // Easy trials (2026-12-17, user): the second drop needs a same-port lick at least this long
-        // after the rewarded lick (about one lick cycle).
-        const double EasyDrop2Seconds = 1.0 / 7.0;
         readonly List<bool> lateRight = new List<bool>();
         double trialChoice1FromOdor2 = double.NaN;
 
@@ -301,7 +303,7 @@ public class OdorSequenceTask
 
         // Workflow values at startup = defaults for new mice and for settings a mouse file lacks.
         readonly int dRetracted, dExtended, dWait, dY, dR1, dR2, dAuto, dLicks1, dLicks2, dMaxRepeats, dCorrectToSwitch;
-        readonly double dPreTrial, dOdor, dGap, dDelay, dResponse, dItem2, dConsume, dTimeout, dEasy;
+        readonly double dPreTrial, dOdor, dGap, dDelay, dResponse, dItem2, dConsume, dTimeout, dEasy, dEasyDrop2;
         readonly TwoAfcTask.SideSequenceMode dSideSequence;
 
         public Session(OdorSequenceTask parameters, IObserver<HarpMessage> observer)
@@ -313,7 +315,7 @@ public class OdorSequenceTask
             dMaxRepeats = p.MaxRepeats; dCorrectToSwitch = p.CorrectToSwitch;
             dPreTrial = p.PreTrialSeconds; dOdor = p.OdorSeconds; dGap = p.GapSeconds; dDelay = p.SpoutDelaySeconds;
             dResponse = p.ResponseWindowSeconds; dItem2 = p.ItemTwoWindowSeconds; dConsume = p.ConsumeSeconds; dTimeout = p.TimeoutSeconds;
-            dEasy = p.EasyFraction;
+            dEasy = p.EasyFraction; dEasyDrop2 = p.EasyDrop2Seconds;
             dSideSequence = p.SideSequence;
             TwoAfcTask.SaveVideoNow = p.SaveVideo;
         }
@@ -322,6 +324,7 @@ public class OdorSequenceTask
         {
             p.RetractedPosition = dRetracted; p.ExtendedPosition = dExtended; p.WaitPosition = dWait; p.YPosition = dY;
             p.Reward1Ms = dR1; p.Reward2Ms = dR2; p.AutoWaterMs = dAuto; p.LicksToChoose = dLicks1; p.Licks2ToChoose = dLicks2;
+            p.EasyDrop2Seconds = dEasyDrop2;
             p.MaxRepeats = dMaxRepeats; p.CorrectToSwitch = dCorrectToSwitch;
             p.PreTrialSeconds = dPreTrial; p.OdorSeconds = dOdor; p.GapSeconds = dGap; p.SpoutDelaySeconds = dDelay;
             p.ResponseWindowSeconds = dResponse; p.ItemTwoWindowSeconds = dItem2; p.ConsumeSeconds = dConsume; p.TimeoutSeconds = dTimeout;
@@ -379,7 +382,7 @@ public class OdorSequenceTask
             }
         }
 
-        public void SetChoice(int licks1, int licks2, double easyFraction)
+        public void SetChoice(int licks1, int licks2, double easyFraction, double easyDrop2Seconds)
         {
             lock (gate)
             {
@@ -387,6 +390,7 @@ public class OdorSequenceTask
                 p.LicksToChoose = Math.Max(1, licks1);
                 p.Licks2ToChoose = Math.Max(1, licks2);
                 p.EasyFraction = Math.Max(0, Math.Min(1, easyFraction));
+                p.EasyDrop2Seconds = Math.Max(0, easyDrop2Seconds);
                 SaveSettings();
                 UpdateWindow();
             }
@@ -542,6 +546,7 @@ public class OdorSequenceTask
                     case "LicksToChoose": if (v >= 1) p.LicksToChoose = v; break;
                     case "Licks2ToChoose": if (v >= 1) p.Licks2ToChoose = v; break;
                     case "EasyFraction": if (d >= 0 && d <= 1) p.EasyFraction = d; break;
+                    case "EasyDrop2Seconds": if (d >= 0) p.EasyDrop2Seconds = d; break;
                     case "Mode": if (v >= 0 && v < ModeNames.Length) mode = v; break;
                     case "PreTrialSeconds": if (d >= 0) p.PreTrialSeconds = d; break;
                     case "OdorSeconds": if (d >= 0) p.OdorSeconds = d; break;
@@ -579,6 +584,7 @@ public class OdorSequenceTask
                     "LicksToChoose=" + p.LicksToChoose.ToString(ci) + "   # licks in a row that make the first choice",
                     "Licks2ToChoose=" + p.Licks2ToChoose.ToString(ci) + "   # licks in a row on the second port that pay reward 2",
                     "EasyFraction=" + p.EasyFraction.ToString(ci) + "   # share of easy trials (LL/RR); the rest are LR/RL",
+                    "EasyDrop2Seconds=" + p.EasyDrop2Seconds.ToString(ci) + "   # easy trials: a same-port lick this long (s) after drop 1 pays drop 2",
                     "Mode=" + mode.ToString(ci) + "   # 0 = odor sequence, 1 = lick for water",
                     "PreTrialSeconds=" + p.PreTrialSeconds.ToString(ci),
                     "OdorSeconds=" + p.OdorSeconds.ToString(ci) + "   # each odor",
@@ -688,7 +694,7 @@ public class OdorSequenceTask
                 + "LicksToChoose,Licks2ToChoose,EasyFraction,RetractedPos,ExtendedPos,WaitPos,YPos,"
                 + "SideSequence,MaxRepeats,CorrectToSwitch,AntiBiasPLeft,SideRule,"
                 + "Odor1LicksL,Odor1LicksR,GapLicksL,GapLicksR,Odor2LicksL,Odor2LicksR,DelayLicksL,DelayLicksR,"
-                + "ResponseLicksL,ResponseLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides,Choice1FromOdor2Sec");
+                + "ResponseLicksL,ResponseLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides,Choice1FromOdor2Sec,EasyDrop2Sec");
             log.Flush();
             eventLog = new StreamWriter(Path.Combine(dir, "odorseq_events" + stamp + ".csv"));
             eventLog.WriteLine("HarpSeconds,Trial,Valve,State,PcTime");
@@ -764,7 +770,8 @@ public class OdorSequenceTask
                 RigValves.Scale(0).ToString("0.###", ci),
                 RigValves.Scale(1).ToString("0.###", ci),
                 RigSides.Convention,
-                num(trialChoice1FromOdor2, "0.000")   // PC clock, valve command to choice; blank if before odor 2
+                num(trialChoice1FromOdor2, "0.000"),   // PC clock, valve command to choice; blank if before odor 2
+                p.EasyDrop2Seconds.ToString("0.###", ci)
             }));
             log.Flush();
         }
@@ -1123,12 +1130,12 @@ public class OdorSequenceTask
         void Lick(int port, double harpSeconds)
         {
             // Easy trials, second drop (2026-12-17, user): the first lick on the SAME port at least
-            // EasyDrop2Seconds after the rewarded lick (Harp time) gives Reward2Ms -> "Correct".
+            // EasyDrop2Seconds (setting, default 1.5/7 s) after the rewarded lick (Harp time) gives Reward2Ms -> "Correct".
             // Other-port licks and earlier same-port licks are ignored; no such lick within
             // ItemTwoWindowSeconds -> "FirstOnly".
             if (phase == PhaseItem2 && easy)
             {
-                if (port != side1 || harpSeconds - harp1 < EasyDrop2Seconds) return;
+                if (port != side1 || harpSeconds - harp1 < p.EasyDrop2Seconds) return;
                 choice2 = port;
                 rt2 = (DateTime.Now - reward1Time).TotalSeconds;
                 harp2 = harpSeconds;
@@ -1375,7 +1382,7 @@ public class OdorSequenceTask
         readonly NumericUpDown reward1Box, reward2Box, autoWaterBox;
         readonly ComboBox modeBox, sideBox;
         readonly NumericUpDown preTrialBox, odorBox, gapBox, delayBox, responseBox, item2Box, consumeBox, timeoutBox;
-        readonly NumericUpDown licks1Box, licks2Box, easyBox;
+        readonly NumericUpDown licks1Box, licks2Box, easyBox, easyDrop2Box;
         readonly NumericUpDown repeatsBox, switchBox;
         readonly TrialPlot plot;
         bool closingFromTask;
@@ -1537,7 +1544,9 @@ public class OdorSequenceTask
             licks1Box = new NumericUpDown { Minimum = 1, Maximum = 20, Width = 55, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(1, Math.Min(20, p.LicksToChoose)) };
             licks2Box = new NumericUpDown { Minimum = 1, Maximum = 20, Width = 55, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(1, Math.Min(20, p.Licks2ToChoose)) };
             easyBox = new NumericUpDown { Minimum = 0, Maximum = 1, Increment = 0.05m, DecimalPlaces = 2, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = (decimal)Math.Max(0, Math.Min(1, p.EasyFraction)) };
-            EventHandler applyChoice = delegate { if (!loading) session.SetChoice((int)licks1Box.Value, (int)licks2Box.Value, (double)easyBox.Value); };
+            easyDrop2Box = new NumericUpDown { Minimum = 0, Maximum = 5, Increment = 0.01m, DecimalPlaces = 3, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = (decimal)Math.Max(0, Math.Min(5, p.EasyDrop2Seconds)) };
+            EventHandler applyChoice = delegate { if (!loading) session.SetChoice((int)licks1Box.Value, (int)licks2Box.Value, (double)easyBox.Value, (double)easyDrop2Box.Value); };
+            easyDrop2Box.ValueChanged += applyChoice;
             licks1Box.ValueChanged += applyChoice;
             licks2Box.ValueChanged += applyChoice;
             easyBox.ValueChanged += applyChoice;
@@ -1555,13 +1564,13 @@ public class OdorSequenceTask
             {
                 int e = (int)Math.Round(easyBox.Value * 100);
                 if (sideBox != null && sideBox.SelectedIndex == (int)TwoAfcTask.SideSequenceMode.Blocks && e > 0)
-                    mixInfo.Text = "Blocks: cycles all 4 types (LR, RL, LL, RR) in blocks, so 50% easy whatever this says";
+                    mixInfo.Text = "Blocks: all 4 types cycle, so 50% easy";
                 else
                     mixInfo.Text = string.Format("= {0}% easy (LL/RR), {1}% hard (LR/RL)", e, 100 - e);
             };
             easyBox.ValueChanged += showMix;
             showMix(null, EventArgs.Empty);
-            mixRow.Controls.AddRange(new Control[] { MakeLabel("Easy share (0 = all hard, 1 = all easy)"), easyBox, mixInfo });
+            mixRow.Controls.AddRange(new Control[] { MakeLabel("Easy share (0 = all hard, 1 = all easy)"), easyBox, MakeLabel("   Easy 2nd drop: same-port lick after (s)"), easyDrop2Box, mixInfo });
 
             var outcomeRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
             outcomeRow.Controls.AddRange(new Control[]
@@ -1673,6 +1682,7 @@ public class OdorSequenceTask
             licks1Box.Value = Math.Max(1, Math.Min(20, p.LicksToChoose));
             licks2Box.Value = Math.Max(1, Math.Min(20, p.Licks2ToChoose));
             easyBox.Value = (decimal)Math.Max(0, Math.Min(1, p.EasyFraction));
+            easyDrop2Box.Value = (decimal)Math.Max(0, Math.Min(5, p.EasyDrop2Seconds));
             sideBox.SelectedIndex = (int)p.SideSequence;
             repeatsBox.Value = Math.Max(1, Math.Min(50, p.MaxRepeats));
             switchBox.Value = Math.Max(0, Math.Min(50, p.CorrectToSwitch));
