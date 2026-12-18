@@ -177,3 +177,35 @@ Both spouts are dry at the choice. With `Drop2Ms` = 0 it is the 2AFC (one drink,
   `StopAfterMisses` (5) misses in a row finish the session. Per-lick event log `order_events_<ID>_<time>.csv`;
   Claude watches it with a per-second watcher that wakes it on 10 licks on the wrong spout, 3 wrong in a row,
   5 same-side choices, < 4/10 right, a drink miss, a guard firing, 30 s without licks, or every 2 min.
+
+## 12. Odor sequence task (`task_odor_seq.bonsai`, `Extensions/OdorSequenceTask.cs`; branch `odor-sequence`)
+
+Built 2026-12-11 from the odor 2AFC task. Two odors in a row from the needles; the mouse licks the
+ports in the same order. Design settled with the user on 2026-12-10/11; the header of `OdorSequenceTask.cs` has the full rules.
+
+- Timeline: odor 1 (side 1) for `OdorSeconds`, then `GapSeconds` with no odor (odor 1 end to odor 2 start),
+  then odor 2 (side 2) for the same `OdorSeconds`. The spouts move in `SpoutDelaySeconds` after odor 2 ENDS
+  (negative = before odor 2 ends). Since 2026-12-11 (user) they may come in BEFORE odor 2 (below `-OdorSeconds`), so for training odor 2 seems to follow the first response. It is still on a fixed timer. The earliest is odor 1 start. First choices count as soon as the spouts move. Odors are not cut when a trial ends. The easy share now has its own row in the window, because in the crowded row it was off the right edge.
+- Trials: the side rule (Random / Blocks / Anti-bias) picks side 1. `EasyFraction` is the chance that
+  odor 2 is on the same side (easy, LL/RR); otherwise it is on the other side (hard, LR/RL).
+- Hard trials use the old sequence-task rule:
+  - Side 1 first → `Reward1Ms`, then side 2 within `ItemTwoWindowSeconds` → `Reward2Ms` (Correct).
+  - No side 2 in that window → FirstOnly.
+  - Side 2 first → Wrong: no water, then a timeout.
+- Easy trials: side 1 → `Reward1Ms`; then (since 2026-12-17, user: one drop paid half of a hard trial) the first lick on the SAME port at least 1/7 s after the rewarded lick (Harp time, `EasyDrop2Seconds`) → `Reward2Ms` (Correct). Other-port licks are ignored; no such lick within `ItemTwoWindowSeconds` → FirstOnly. First lick on the other side → Wrong; no first choice → Miss. Before 2026-12-17 easy trials paid one drop (Correct) and ended. The status line's easy stat is now "Easy first right" (Correct or FirstOnly). Auto water gives no free second drop on easy trials.
+  `LicksToChoose` and `Licks2ToChoose` are licks in a row (default 1).
+- `AutoWaterMs`: a free drop on side 1 at odor 1 start, and on hard trials a free drop on side 2 right after Reward 1.
+  The normal rewards are still paid.
+- Lick-for-water mode, `WaitPosition` and the side rules work as in the odor 2AFC task.
+- Settings: `mice/<ID>_odorseq.txt`. A mouse with no file takes only its spout and Y positions from `<ID>_odor.txt`.
+- Logs: `odorseq_trials_*` (sequence, both choices, odor onsets relative to the spout command, and licks per stage:
+  odor 1 / gap / odor 2 / delay), `odorseq_events_*` (Harp-timed odor on/off), `odorseq_licks*`, `odorseq_video*`.
+- Checked offline 2026-12-11: compiles as C# 5, and a simulated session gave the right outcome for Correct
+  (hard and easy), Wrong, FirstOnly and Miss trials. Also checked in the simulation:
+  - the delay clamp (first version; since 12-11, -5 s becomes the odor 1 start);
+  - gap 0;
+  - both auto-water drops.
+- Status line, third row (2026-12-11, user): % first port right on LATE first licks, i.e. first choices made 0.2 s or more after odor 2's valve opened (`LateLickSeconds` constant). This is the readout for stepping the spout delay: A4438 at -2.5 was 89% right before 0.2 s and 57% after, and she collapsed at -2.2. Step in 0.05 s increments once late licks are at least 70% over 20 or more trials. The log column `Choice1FromOdor2Sec` is blank when the choice came before odor 2.
+- Trial plot (2026-12-17, user): one row per trial type (LR, RL, LL, RR), with that type's first-port-right % at the right (whole session and its last 10; misses left out). Easy trials are the check that the mouse uses odor 1: on hard trials "lick away from odor 2" also scores, and A4438 on 2026-12-16 was about 80% on hard trials but 2/9 on easy ones (RR 0/6).
+- Blocks with easy share > 0 (2026-12-17, user): blocks of one trial TYPE, MaxRepeats trials each, cycling LR/RL/LL/RR in a fresh random order every round of four (never the same type twice in a row); CorrectToSwitch still applies. The easy share value is then ignored (half the blocks are easy); the window note next to the box says so. Blocks with easy share 0 is unchanged (LR/RL side blocks). Random and Anti-bias are unchanged (side rule + per-trial easy coin flip). Status line shows "Type block XX: trial n of MaxRepeats".
+- First rig sessions: A4438, 2026-12-11.
