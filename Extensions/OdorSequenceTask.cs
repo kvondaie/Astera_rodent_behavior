@@ -291,6 +291,13 @@ public class OdorSequenceTask
         // holds odor 1 in mind (A4438 at -2.5: 89% right before 0.2 s, 57% after).
         const double LateLickSeconds = 0.2;
         readonly List<bool> lateRight = new List<bool>();
+        // Time to first switch (2026-12-21, user): from the first lick (on side 1) to the first lick on the
+        // other spout, any time until the next trial starts; plotted as 1/time, 0 = no switch. Trials whose
+        // first lick is on the wrong side, and misses, are left out. Index = trial type 0 LR, 1 RL, 2 LL, 3 RR.
+        readonly List<double>[] switchRates = { new List<double>(), new List<double>(), new List<double>(), new List<double>() };
+        bool swActive;
+        int swSeq, swSide1, swFirstPort = -1;
+        double swFirstHarp = double.NaN;
         double trialChoice1FromOdor2 = double.NaN;
 
         // Choice state.
@@ -526,6 +533,8 @@ public class OdorSequenceTask
                 results.Clear();
                 histSides.Clear(); histOutcomes.Clear();
                 lateRight.Clear();
+                foreach (var l in switchRates) l.Clear();
+                swActive = false;
                 if (id.Length > 0)
                 {
                     ApplyDefaults();
@@ -900,6 +909,11 @@ public class OdorSequenceTask
                 if (lickL) waitLicksL[stage]++;
                 if (lickR) waitLicksR[stage]++;
             }
+            if (swActive)
+            {
+                if (lickL) TrackSwitch(Left, input.Seconds);
+                if (lickR) TrackSwitch(Right, input.Seconds);
+            }
             UpdateWindow();
             if (!running || (phase != PhaseItem1 && phase != PhaseItem2)) return;
             if (lickL) { respLicksL++; Lick(Left, input.Seconds); }
@@ -932,6 +946,7 @@ public class OdorSequenceTask
                 phase = PhaseOther;
                 stage = StageNone;
                 state = "Stopped";
+                EndSwitch();
                 if (boardReady) { OdorOff(true); Retract(); }
                 UpdateWindow();
             }
@@ -1072,6 +1087,7 @@ public class OdorSequenceTask
         // is never below -(odor1 + gap + odor2) (never before odor 1 starts). Fixed here for this trial.
         void GoTimeline()
         {
+            EndSwitch();
             trialOdor1Sec = Math.Max(0, p.Odor1Seconds);
             trialOdor2Sec = Math.Max(0, p.Odor2Seconds);
             trialGapSec = Math.Max(0, p.GapSeconds);
@@ -1166,6 +1182,13 @@ public class OdorSequenceTask
                   : (odorOnL || odorOnR) ? "Response (odor 2 on), waiting for " + SideNames[side1]
                   : "Response, waiting for " + SideNames[side1];
             responseStart = DateTime.Now;
+            if (trialMode == ModeOdorSeq)
+            {
+                EndSwitch();
+                swActive = true;
+                swSeq = easy ? (side1 == 0 ? 2 : 3) : (side1 == 0 ? 0 : 1);
+                swSide1 = side1; swFirstPort = -1; swFirstHarp = double.NaN;
+            }
             Extend();
             UpdateWindow();
             After(p.ResponseWindowSeconds, ResponseTimeUp);
@@ -1280,6 +1303,27 @@ public class OdorSequenceTask
             GoPreTrial();   // retracts
         }
 
+        void TrackSwitch(int port, double harpSeconds)
+        {
+            if (swFirstPort < 0)
+            {
+                if (port != swSide1) { swActive = false; return; }   // wrong first lick: left out
+                swFirstPort = port; swFirstHarp = harpSeconds;
+                return;
+            }
+            if (port == swFirstPort) return;
+            double dt = harpSeconds - swFirstHarp;
+            switchRates[swSeq].Add(dt > 0 ? 1.0 / dt : 0);
+            swActive = false;
+        }
+
+        // The tracked trial ends (next trial or Stop): a first lick with no switch counts as 1/time = 0.
+        void EndSwitch()
+        {
+            if (swActive && swFirstPort >= 0) switchRates[swSeq].Add(0);
+            swActive = false;
+        }
+
         void Finish(int outcome, string name, int plotSide)
         {
             phase = PhaseOther;
@@ -1341,7 +1385,8 @@ public class OdorSequenceTask
                 nCorrect, nFirstOnly, nWrong, nMiss,
                 pct(nEasyCorrect, nEasy), pct(nHardCorrect, nHard), pct(nHardFirstRight, nHard),
                 licksL, licksR, lastTrialText, late);
-            window.Post(status, running, results.ToArray(), odorOnL, odorOnR);
+            window.Post(status, running, results.ToArray(), odorOnL, odorOnR,
+                new[] { switchRates[0].ToArray(), switchRates[1].ToArray(), switchRates[2].ToArray(), switchRates[3].ToArray() });
         }
 
         void After(double seconds, Action action)
@@ -1439,6 +1484,7 @@ public class OdorSequenceTask
         readonly CheckBox easyRew2Check;
         readonly NumericUpDown repeatsBox, switchBox;
         readonly TrialPlot plot;
+        readonly SwitchPlot switchPlot;
         bool closingFromTask;
         bool loading;
         string currentMouse = "";
@@ -1466,7 +1512,7 @@ public class OdorSequenceTask
             this.session = session;
             var p = session.P;
             Text = "Odor sequence task";
-            ClientSize = new Size(1000, 944);
+            ClientSize = new Size(1340, 944);
             StartPosition = FormStartPosition.Manual;
             Location = new Point(80, 60);
             Font = new Font("Segoe UI", 10f);
@@ -1664,8 +1710,10 @@ public class OdorSequenceTask
 
             status = new Label { Dock = DockStyle.Top, Height = 96, Padding = new Padding(12, 4, 8, 0), Font = new Font("Segoe UI", 10.5f) };
             plot = new TrialPlot { Dock = DockStyle.Fill };
+            switchPlot = new SwitchPlot { Dock = DockStyle.Right, Width = 340 };
 
             Controls.Add(plot);
+            Controls.Add(switchPlot);
             Controls.Add(status);
             Controls.Add(sideRow);
             Controls.Add(outcomeRow);
@@ -1855,7 +1903,7 @@ public class OdorSequenceTask
             stopButton.BackColor = running ? Color.FromArgb(207, 34, 46) : Color.Silver;
         }
 
-        public void Post(string text, bool running, TrialResult[] results, bool odorL, bool odorR)
+        public void Post(string text, bool running, TrialResult[] results, bool odorL, bool odorR, double[][] switchRates)
         {
             if (!IsHandleCreated || IsDisposed) return;
             try
@@ -1866,6 +1914,7 @@ public class OdorSequenceTask
                     SetRunning(running);
                     ShowOdor(odorL, odorR);
                     plot.SetResults(results);
+                    switchPlot.SetRates(switchRates);
                 });
             }
             catch (InvalidOperationException) { }
@@ -1963,6 +2012,146 @@ public class OdorSequenceTask
             using (var b = new SolidBrush(c)) g.FillRectangle(b, xa, y, xb - xa, h);
             var sz = g.MeasureString(label, Font);
             if (sz.Width + 6 < xb - xa) g.DrawString(label, Font, Brushes.White, xa + 3, y + 2);
+        }
+    }
+    // 1 / time to first switch per trial type, as dot clouds, with rank-sum tests LR vs LL and RL vs RR
+    // (2026-12-21, user). 0 = the mouse never licked the other spout before the next trial.
+    internal class SwitchPlot : Control
+    {
+        double[][] rates = { new double[0], new double[0], new double[0], new double[0] };
+        static readonly string[] Names = { "LR", "LL", "RL", "RR" };
+        static readonly int[] TypeOf = { 0, 2, 1, 3 };   // column -> trial type index (0 LR, 1 RL, 2 LL, 3 RR)
+
+        public SwitchPlot()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 8.5f);
+        }
+
+        public void SetRates(double[][] r)
+        {
+            if (r == null || r.Length != 4) return;
+            rates = r;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+            var grey = new SolidBrush(Color.FromArgb(100, 100, 100));
+            g.DrawString("1 / time to first switch (1/s), 0 = none", Font, Brushes.Black, 6, 4);
+            int left = 44, right = 10, top = 58, bottom = 54;
+            var area = new Rectangle(left, top, Width - left - right, Height - top - bottom);
+            if (area.Width < 60 || area.Height < 40) return;
+
+            double yMax = 4;
+            foreach (var arr in rates) foreach (var v in arr) yMax = Math.Max(yMax, v);
+            yMax = Math.Ceiling(yMax);
+            Func<double, float> Y = v => (float)(area.Bottom - v / yMax * area.Height);
+            double step = yMax > 10 ? 4 : yMax > 5 ? 2 : 1;
+            for (double v = 0; v <= yMax + 1e-9; v += step)
+            {
+                using (var pen = new Pen(Color.FromArgb(230, 230, 230))) g.DrawLine(pen, area.Left, Y(v), area.Right, Y(v));
+                var s = v.ToString("0", CultureInfo.InvariantCulture);
+                g.DrawString(s, Font, grey, area.Left - 6 - g.MeasureString(s, Font).Width, Y(v) - 7);
+            }
+            g.DrawLine(Pens.Gray, area.Left, area.Bottom, area.Right, area.Bottom);
+
+            float colW = area.Width / 4f;
+            var hard = Color.FromArgb(110, 70, 190); var easyC = Color.FromArgb(230, 130, 30);
+            for (int c = 0; c < 4; c++)
+            {
+                var data = rates[TypeOf[c]];
+                float xc = area.Left + colW * (c + 0.5f);
+                var col = c % 2 == 0 ? hard : easyC;
+                using (var b = new SolidBrush(Color.FromArgb(150, col)))
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        // fixed jitter from the trial's position, so dots don't jump on redraw
+                        double j = ((i * 0.6180339887) % 1.0) - 0.5;
+                        float x = xc + (float)(j * colW * 0.55);
+                        g.FillEllipse(b, x - 2.5f, Y(data[i]) - 2.5f, 5, 5);
+                    }
+                if (data.Length > 0)
+                {
+                    double med = Median(data);
+                    using (var pen = new Pen(Color.Black, 2f)) g.DrawLine(pen, xc - colW * 0.32f, Y(med), xc + colW * 0.32f, Y(med));
+                }
+                var lbl = Names[c];
+                var w = g.MeasureString(lbl, Font).Width;
+                using (var b = new SolidBrush(col)) g.DrawString(lbl, new Font(Font, FontStyle.Bold), b, xc - w / 2, area.Bottom + 4);
+                var nTxt = "n " + data.Length;
+                g.DrawString(nTxt, Font, grey, xc - g.MeasureString(nTxt, Font).Width / 2, area.Bottom + 19);
+            }
+
+            // pair tests: LR vs LL (columns 0-1), RL vs RR (columns 2-3)
+            for (int pr = 0; pr < 2; pr++)
+            {
+                var a = rates[TypeOf[2 * pr]]; var b2 = rates[TypeOf[2 * pr + 1]];
+                float xa = area.Left + colW * (2 * pr + 0.5f), xb = area.Left + colW * (2 * pr + 1.5f);
+                float yb = top - 10;
+                g.DrawLine(Pens.Gray, xa, yb, xb, yb);
+                g.DrawLine(Pens.Gray, xa, yb, xa, yb + 4);
+                g.DrawLine(Pens.Gray, xb, yb, xb, yb + 4);
+                double pv = RankSumP(a, b2);
+                string t = double.IsNaN(pv) ? "n too small" : "p = " + (pv < 0.001 ? pv.ToString("0.0e0", CultureInfo.InvariantCulture) : pv.ToString("0.000", CultureInfo.InvariantCulture));
+                var w = g.MeasureString(t, Font).Width;
+                g.DrawString(t, Font, pv < 0.05 ? Brushes.Black : grey, (xa + xb) / 2 - w / 2, yb - 16);
+            }
+            g.DrawString("bar = median; Mann-Whitney U, 2-sided", Font, grey, 6, Height - 16);
+        }
+
+        static double Median(double[] d)
+        {
+            var s = (double[])d.Clone();
+            Array.Sort(s);
+            int n = s.Length;
+            return n % 2 == 1 ? s[n / 2] : 0.5 * (s[n / 2 - 1] + s[n / 2]);
+        }
+
+        // Mann-Whitney U (Wilcoxon rank-sum), normal approximation with tie correction; NaN if either n < 3.
+        internal static double RankSumP(double[] a, double[] b)
+        {
+            int n1 = a.Length, n2 = b.Length, n = n1 + n2;
+            if (n1 < 3 || n2 < 3) return double.NaN;
+            var all = new double[n]; var grp = new int[n];
+            for (int i = 0; i < n1; i++) { all[i] = a[i]; grp[i] = 0; }
+            for (int i = 0; i < n2; i++) { all[n1 + i] = b[i]; grp[n1 + i] = 1; }
+            var idx = new int[n];
+            for (int i = 0; i < n; i++) idx[i] = i;
+            Array.Sort((double[])all.Clone(), idx);
+            double r1 = 0, tieSum = 0;
+            int k = 0;
+            while (k < n)
+            {
+                int m = k;
+                while (m + 1 < n && all[idx[m + 1]] == all[idx[k]]) m++;
+                double rank = (k + m) / 2.0 + 1;
+                int t = m - k + 1;
+                tieSum += (double)t * t * t - t;
+                for (int q = k; q <= m; q++) if (grp[idx[q]] == 0) r1 += rank;
+                k = m + 1;
+            }
+            double u = r1 - n1 * (n1 + 1) / 2.0;
+            double mu = n1 * (double)n2 / 2;
+            double sigma2 = n1 * (double)n2 / 12.0 * ((n + 1) - tieSum / ((double)n * (n - 1)));
+            if (sigma2 <= 0) return 1;
+            double z = (Math.Abs(u - mu) - 0.5) / Math.Sqrt(sigma2);
+            if (z < 0) z = 0;
+            return Math.Min(1, 2 * NormalUpper(z));
+        }
+
+        // upper tail of the standard normal (Abramowitz & Stegun 7.1.26 via erfc)
+        static double NormalUpper(double z)
+        {
+            double x = z / Math.Sqrt(2);
+            double t = 1 / (1 + 0.3275911 * x);
+            double erfc = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.Exp(-x * x);
+            return 0.5 * erfc;
         }
     }
     internal class TrialPlot : Control
