@@ -46,7 +46,8 @@
 //   Exception (2026-12-17, user): Blocks with EasyFraction > 0 runs blocks of one trial TYPE, cycling
 //   LR/RL/LL/RR in a fresh random order each round (no type twice in a row), MaxRepeats trials per
 //   block (CorrectToSwitch still applies). EasyFraction's value is then ignored: half the blocks are easy.
-//   Blocks with EasyFraction = 0 is unchanged (side blocks, all hard).
+//   Blocks with EasyFraction = 0 is unchanged (side blocks, all hard). Blocks with EasyFraction = 1
+//   (2026-12-21, user: A4667 starting on all-easy) = side blocks, all easy, so no hard trials.
 // Auto water (AutoWaterMs > 0, training aid): a free drop on side 1's port when odor 1 starts, and on
 //   hard trials a free drop on side 2's port right after Reward 1. The normal rewards still follow.
 // "Lick for water" mode: no odor - spouts extend and any lick is rewarded with Reward1Ms.
@@ -282,7 +283,7 @@ public class OdorSequenceTask
         int licksL, licksR;
         bool spoutExtended;
         int lastSide = -1, runLength, blockCorrect;
-        int blockType = -1, typeRun;                       // trial-type blocks (Blocks with EasyFraction > 0)
+        int blockType = -1, typeRun;                       // trial-type blocks (Blocks with 0 < EasyFraction < 1)
         readonly List<int> typeBag = new List<int>();
         string lastTrialText = "";
 
@@ -1005,9 +1006,9 @@ public class OdorSequenceTask
             trialMode = mode;
             if (trialMode == ModeOdorSeq)
             {
-                if (p.SideSequence == TwoAfcTask.SideSequenceMode.Blocks && p.EasyFraction > 0)
+                if (p.SideSequence == TwoAfcTask.SideSequenceMode.Blocks && p.EasyFraction > 0 && p.EasyFraction < 1)
                 {
-                    // 2026-12-17 (user): Blocks with any easy trials = blocks of one trial type,
+                    // 2026-12-17 (user): Blocks with some easy trials = blocks of one trial type (all easy = side blocks),
                     // cycling through all four. EasyFraction's value is then not used (always 50% easy).
                     int type = ChooseTypeBlock();
                     side1 = type == 0 || type == 2 ? 0 : 1;
@@ -1673,7 +1674,7 @@ public class OdorSequenceTask
             EventHandler showMix = delegate
             {
                 int e = (int)Math.Round(easyBox.Value * 100);
-                if (sideBox != null && sideBox.SelectedIndex == (int)TwoAfcTask.SideSequenceMode.Blocks && e > 0)
+                if (sideBox != null && sideBox.SelectedIndex == (int)TwoAfcTask.SideSequenceMode.Blocks && e > 0 && e < 100)
                     mixInfo.Text = "Blocks: all 4 types cycle, so 50% easy";
                 else
                     mixInfo.Text = string.Format("= {0}% easy (LL/RR), {1}% hard (LR/RL)", e, 100 - e);
