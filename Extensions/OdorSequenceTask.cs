@@ -4,14 +4,21 @@
 //
 // Trial timeline (design settled with the user, 2026-12-10/11):
 //   PreTrial : spouts fully retracted, both odor valves on blank, wait PreTrialSeconds.
-//   Odor 1   : odor from side 1's needle for OdorSeconds.
+//   Odor 1   : odor from side 1's needle for Odor1Seconds.
 //   Gap      : GapSeconds with no odor (measured from the END of odor 1 to the START of odor 2).
-//   Odor 2   : odor from side 2's needle for the same OdorSeconds.
-//   Spouts   : told to move in SpoutDelaySeconds after odor 2 ENDS (0 = right after it, positive =
-//              a delay with no odor, negative = before odor 2 ends). Below -OdorSeconds the spouts come
+//   Odor 2   : odor from side 2's needle for Odor2Seconds (set apart from odor 1 since 2026-12-21, so odor 2
+//              can be cut short to end before the spouts arrive; a mouse file with only the old
+//              OdorSeconds gives both odors that value).
+//   Spouts   : since 2026-12-21 (user) told to move in SpoutAfterOdor2StartSeconds after odor 2 STARTS
+//              (negative = before odor 2 starts), so changing odor 2's length does not move the spouts.
+//              Before that the setting was SpoutDelaySeconds, timed from odor 2's END; a mouse file with
+//              only that key is converted on load (start-based = end-based + Odor2Seconds), and the log
+//              still has SpoutDelaySec (= the value used, from odor 2's end) plus SpoutFromOdor2StartSec.
+//              Old wording, still true of SpoutDelaySec: after odor 2 ENDS (0 = right after it, positive =
+//              a delay with no odor, negative = before odor 2 ends). Below -Odor2Seconds the spouts come
 //              in before odor 2 starts (training: odor 2 seems to follow the first response, but it is
 //              on a fixed timer; user, 2026-12-11). Earliest = odor 1 start: anything below
-//              -(2 x OdorSeconds + GapSeconds) is used as that (the log's SpoutDelaySec is the value used).
+//              -(Odor1Seconds + GapSeconds + Odor2Seconds) is used as that (the log's SpoutDelaySec is the value used).
 //              First choices count as soon as the spouts move, even before odor 2. Odors are never cut
 //              short by the trial ending; they stop when the next trial starts.
 //              Spouts wait out of reach at WaitPosition (0 = fully retracted) until the command.
@@ -24,6 +31,7 @@
 //                     Window runs out -> "FirstOnly", retract, next trial.
 //       first choice = side 2 -> no water, retract, TimeoutSeconds ("Wrong").
 //     Easy trials (LL, RR): first choice = side 1 -> Reward1Ms there. Then (2026-12-17, user) the
+//       [only with EasyReward2 on; off (default since 2026-12-19) = one drop, Correct, as before 12-17]
 //       first lick on the SAME port at least EasyDrop2Seconds (default 1.5/7 s) after the rewarded lick ->
 //       Reward2Ms, ConsumeSeconds ("Correct"). Other-port licks are ignored. No such lick within
 //       ItemTwoWindowSeconds -> "FirstOnly". First choice = the other side -> no water, timeout ("Wrong").
@@ -84,9 +92,11 @@ public class OdorSequenceTask
         WaitPosition = 0;
         YPosition = 1070;
         PreTrialSeconds = 2.0;
-        OdorSeconds = 2.0;
+        Odor1Seconds = 2.0;
+        Odor2Seconds = 2.0;
         GapSeconds = 1.0;
-        SpoutDelaySeconds = -0.5;
+        SpoutReachSeconds = 0.55;
+        SpoutAfterOdor2StartSeconds = 1.5;
         ResponseWindowSeconds = 15;
         ItemTwoWindowSeconds = 5;
         ConsumeSeconds = 2.0;
@@ -94,6 +104,7 @@ public class OdorSequenceTask
         LicksToChoose = 1;
         Licks2ToChoose = 1;
         EasyDrop2Seconds = 1.5 / 7.0;
+        EasyReward2 = false;
         Reward1Ms = 80;
         Reward2Ms = 80;
         AutoWaterMs = 0;
@@ -126,16 +137,24 @@ public class OdorSequenceTask
     public double PreTrialSeconds { get; set; }
 
     [Category("Timing")]
-    [Description("Seconds each odor is on (same for odor 1 and odor 2).")]
-    public double OdorSeconds { get; set; }
+    [Description("Seconds odor 1 is on.")]
+    public double Odor1Seconds { get; set; }
+
+    [Category("Timing")]
+    [Description("Seconds odor 2 is on.")]
+    public double Odor2Seconds { get; set; }
+
+    [Category("Timing")]
+    [Description("Display only (timing diagram): estimated seconds from the spout command until the spouts are in reach. Default 0.55 s = about the earliest first licks of A4438/A4439, 2026-12-20.")]
+    public double SpoutReachSeconds { get; set; }
 
     [Category("Timing")]
     [Description("Seconds with no odor from the END of odor 1 to the START of odor 2.")]
     public double GapSeconds { get; set; }
 
     [Category("Timing")]
-    [Description("Seconds from the END of odor 2 to the command that moves the spouts in. 0 = right after; positive = a delay; negative = during odor 2 (never earlier than odor 2's start).")]
-    public double SpoutDelaySeconds { get; set; }
+    [Description("Seconds from the START of odor 2 to the command that moves the spouts in. Negative = before odor 2 starts (never earlier than odor 1's start). Changing odor 2's length does not move the spouts.")]
+    public double SpoutAfterOdor2StartSeconds { get; set; }
 
     [Category("Timing")]
     [Description("Seconds the mouse has to make the first choice once the spouts start coming in.")]
@@ -164,6 +183,10 @@ public class OdorSequenceTask
     [Category("Choice")]
     [Description("Easy trials: the first lick on the same port at least this long (s) after the drop-1 lick pays Reward 2. Licks come about 1/7 s apart; default 1.5/7 s.")]
     public double EasyDrop2Seconds { get; set; }
+
+    [Category("Choice")]
+    [Description("Easy trials: pay a second drop (see EasyDrop2Seconds). Off = one drop and the trial ends Correct (the rule before 2026-12-17).")]
+    public bool EasyReward2 { get; set; }
 
     [Category("Reward")]
     [Description("Valve open time (ms) after a correct first choice (scaled per port by rig_valves.txt).")]
@@ -286,7 +309,7 @@ public class OdorSequenceTask
         bool confirmedL, confirmedR;
         DateTime odor1OnPc, odor2OnPc;
         bool odor1Started, odor2Started;
-        double trialOdorSec, trialGapSec, trialDelaySec, trialSpoutAfterOdor1Sec;
+        double trialOdor1Sec, trialOdor2Sec, trialGapSec, trialDelaySec, trialSpoutAfterOdor1Sec;
         int trialAuto1Ms, trialAuto2Ms;
         readonly SerialDisposable odorTimer = new SerialDisposable();
         int odorToken;
@@ -303,8 +326,9 @@ public class OdorSequenceTask
 
         // Workflow values at startup = defaults for new mice and for settings a mouse file lacks.
         readonly int dRetracted, dExtended, dWait, dY, dR1, dR2, dAuto, dLicks1, dLicks2, dMaxRepeats, dCorrectToSwitch;
-        readonly double dPreTrial, dOdor, dGap, dDelay, dResponse, dItem2, dConsume, dTimeout, dEasy, dEasyDrop2;
+        readonly double dPreTrial, dOdor1, dOdor2, dReach, dGap, dDelay, dResponse, dItem2, dConsume, dTimeout, dEasy, dEasyDrop2;
         readonly TwoAfcTask.SideSequenceMode dSideSequence;
+        readonly bool dEasyReward2;
 
         public Session(OdorSequenceTask parameters, IObserver<HarpMessage> observer)
         {
@@ -313,9 +337,9 @@ public class OdorSequenceTask
             dRetracted = p.RetractedPosition; dExtended = p.ExtendedPosition; dWait = p.WaitPosition; dY = p.YPosition;
             dR1 = p.Reward1Ms; dR2 = p.Reward2Ms; dAuto = p.AutoWaterMs; dLicks1 = p.LicksToChoose; dLicks2 = p.Licks2ToChoose;
             dMaxRepeats = p.MaxRepeats; dCorrectToSwitch = p.CorrectToSwitch;
-            dPreTrial = p.PreTrialSeconds; dOdor = p.OdorSeconds; dGap = p.GapSeconds; dDelay = p.SpoutDelaySeconds;
+            dPreTrial = p.PreTrialSeconds; dOdor1 = p.Odor1Seconds; dOdor2 = p.Odor2Seconds; dReach = p.SpoutReachSeconds; dGap = p.GapSeconds; dDelay = p.SpoutAfterOdor2StartSeconds;
             dResponse = p.ResponseWindowSeconds; dItem2 = p.ItemTwoWindowSeconds; dConsume = p.ConsumeSeconds; dTimeout = p.TimeoutSeconds;
-            dEasy = p.EasyFraction; dEasyDrop2 = p.EasyDrop2Seconds;
+            dEasy = p.EasyFraction; dEasyDrop2 = p.EasyDrop2Seconds; dEasyReward2 = p.EasyReward2;
             dSideSequence = p.SideSequence;
             TwoAfcTask.SaveVideoNow = p.SaveVideo;
         }
@@ -324,9 +348,9 @@ public class OdorSequenceTask
         {
             p.RetractedPosition = dRetracted; p.ExtendedPosition = dExtended; p.WaitPosition = dWait; p.YPosition = dY;
             p.Reward1Ms = dR1; p.Reward2Ms = dR2; p.AutoWaterMs = dAuto; p.LicksToChoose = dLicks1; p.Licks2ToChoose = dLicks2;
-            p.EasyDrop2Seconds = dEasyDrop2;
+            p.EasyDrop2Seconds = dEasyDrop2; p.EasyReward2 = dEasyReward2;
             p.MaxRepeats = dMaxRepeats; p.CorrectToSwitch = dCorrectToSwitch;
-            p.PreTrialSeconds = dPreTrial; p.OdorSeconds = dOdor; p.GapSeconds = dGap; p.SpoutDelaySeconds = dDelay;
+            p.PreTrialSeconds = dPreTrial; p.Odor1Seconds = dOdor1; p.Odor2Seconds = dOdor2; p.SpoutReachSeconds = dReach; p.GapSeconds = dGap; p.SpoutAfterOdor2StartSeconds = dDelay;
             p.ResponseWindowSeconds = dResponse; p.ItemTwoWindowSeconds = dItem2; p.ConsumeSeconds = dConsume; p.TimeoutSeconds = dTimeout;
             p.EasyFraction = dEasy;
             p.SideSequence = dSideSequence;
@@ -363,16 +387,18 @@ public class OdorSequenceTask
 
         // Odor, gap and spout timing are fixed when a trial's timeline starts, so they apply from the
         // next trial; the others apply from the next phase that uses them.
-        public void SetTiming(double preTrial, double odor, double gap, double spoutDelay, double response,
+        public void SetTiming(double preTrial, double odor1, double odor2, double gap, double spoutAfterOdor2Start, double reach, double response,
                               double item2, double consume, double timeout)
         {
             lock (gate)
             {
                 if (disposed) return;
                 p.PreTrialSeconds = preTrial;
-                p.OdorSeconds = odor;
+                p.Odor1Seconds = odor1;
+                p.Odor2Seconds = odor2;
+                p.SpoutReachSeconds = Math.Max(0, reach);
                 p.GapSeconds = gap;
-                p.SpoutDelaySeconds = spoutDelay;
+                p.SpoutAfterOdor2StartSeconds = spoutAfterOdor2Start;
                 p.ResponseWindowSeconds = response;
                 p.ItemTwoWindowSeconds = item2;
                 p.ConsumeSeconds = consume;
@@ -382,7 +408,7 @@ public class OdorSequenceTask
             }
         }
 
-        public void SetChoice(int licks1, int licks2, double easyFraction, double easyDrop2Seconds)
+        public void SetChoice(int licks1, int licks2, double easyFraction, double easyDrop2Seconds, bool easyReward2)
         {
             lock (gate)
             {
@@ -391,6 +417,7 @@ public class OdorSequenceTask
                 p.Licks2ToChoose = Math.Max(1, licks2);
                 p.EasyFraction = Math.Max(0, Math.Min(1, easyFraction));
                 p.EasyDrop2Seconds = Math.Max(0, easyDrop2Seconds);
+                p.EasyReward2 = easyReward2;
                 SaveSettings();
                 UpdateWindow();
             }
@@ -521,6 +548,8 @@ public class OdorSequenceTask
 
         void LoadSettings(string path, bool positionsOnly)
         {
+            double legacyDelay = double.NaN;   // SpoutDelaySeconds (from odor 2's END), files before 2026-12-21
+            bool haveStartBased = false;
             foreach (var line in File.ReadAllLines(path))
             {
                 var hash = line.IndexOf('#');
@@ -547,11 +576,16 @@ public class OdorSequenceTask
                     case "Licks2ToChoose": if (v >= 1) p.Licks2ToChoose = v; break;
                     case "EasyFraction": if (d >= 0 && d <= 1) p.EasyFraction = d; break;
                     case "EasyDrop2Seconds": if (d >= 0) p.EasyDrop2Seconds = d; break;
+                    case "EasyReward2": if (v == 0 || v == 1) p.EasyReward2 = v == 1; break;
                     case "Mode": if (v >= 0 && v < ModeNames.Length) mode = v; break;
                     case "PreTrialSeconds": if (d >= 0) p.PreTrialSeconds = d; break;
-                    case "OdorSeconds": if (d >= 0) p.OdorSeconds = d; break;
+                    case "OdorSeconds": if (d >= 0) p.Odor1Seconds = p.Odor2Seconds = d; break;   // before 2026-12-21: one value for both odors
+                    case "Odor1Seconds": if (d >= 0) p.Odor1Seconds = d; break;
+                    case "Odor2Seconds": if (d >= 0) p.Odor2Seconds = d; break;
+                    case "SpoutReachSeconds": if (d >= 0) p.SpoutReachSeconds = d; break;
                     case "GapSeconds": if (d >= 0) p.GapSeconds = d; break;
-                    case "SpoutDelaySeconds": p.SpoutDelaySeconds = d; break;
+                    case "SpoutDelaySeconds": legacyDelay = d; break;
+                    case "SpoutAfterOdor2StartSeconds": p.SpoutAfterOdor2StartSeconds = d; haveStartBased = true; break;
                     case "ResponseWindowSeconds": if (d >= 0) p.ResponseWindowSeconds = d; break;
                     case "ItemTwoWindowSeconds": if (d >= 0) p.ItemTwoWindowSeconds = d; break;
                     case "ConsumeSeconds": if (d >= 0) p.ConsumeSeconds = d; break;
@@ -561,6 +595,9 @@ public class OdorSequenceTask
                     case "CorrectToSwitch": if (v >= 0) p.CorrectToSwitch = v; break;
                 }
             }
+            // Same spout timing as before the change: from odor 2's end -> from its start.
+            if (!positionsOnly && !haveStartBased && !double.IsNaN(legacyDelay))
+                p.SpoutAfterOdor2StartSeconds = legacyDelay + p.Odor2Seconds;
         }
 
         void SaveSettings()
@@ -585,11 +622,14 @@ public class OdorSequenceTask
                     "Licks2ToChoose=" + p.Licks2ToChoose.ToString(ci) + "   # licks in a row on the second port that pay reward 2",
                     "EasyFraction=" + p.EasyFraction.ToString(ci) + "   # share of easy trials (LL/RR); the rest are LR/RL",
                     "EasyDrop2Seconds=" + p.EasyDrop2Seconds.ToString(ci) + "   # easy trials: a same-port lick this long (s) after drop 1 pays drop 2",
+                    "EasyReward2=" + (p.EasyReward2 ? "1" : "0") + "   # easy trials: 1 = second drop on, 0 = one drop only",
                     "Mode=" + mode.ToString(ci) + "   # 0 = odor sequence, 1 = lick for water",
                     "PreTrialSeconds=" + p.PreTrialSeconds.ToString(ci),
-                    "OdorSeconds=" + p.OdorSeconds.ToString(ci) + "   # each odor",
+                    "Odor1Seconds=" + p.Odor1Seconds.ToString(ci),
+                    "Odor2Seconds=" + p.Odor2Seconds.ToString(ci),
                     "GapSeconds=" + p.GapSeconds.ToString(ci) + "   # odor 1 end -> odor 2 start",
-                    "SpoutDelaySeconds=" + p.SpoutDelaySeconds.ToString(ci) + "   # odor 2 end -> spouts told to move in; below -OdorSeconds = before odor 2 starts",
+                    "SpoutAfterOdor2StartSeconds=" + p.SpoutAfterOdor2StartSeconds.ToString(ci) + "   # odor 2 START -> spouts told to move in; negative = before odor 2 starts",
+                    "SpoutReachSeconds=" + p.SpoutReachSeconds.ToString(ci) + "   # timing diagram only: est. spout command -> in reach",
                     "ResponseWindowSeconds=" + p.ResponseWindowSeconds.ToString(ci),
                     "ItemTwoWindowSeconds=" + p.ItemTwoWindowSeconds.ToString(ci) + "   # after reward 1, time to choose the second port",
                     "ConsumeSeconds=" + p.ConsumeSeconds.ToString(ci),
@@ -689,12 +729,12 @@ public class OdorSequenceTask
             // otherwise. Exact odor on/off times (Harp clock) are in odorseq_events_*.csv.
             log.WriteLine("Trial,MouseID,Mode,Sequence,Odor1Side,Odor2Side,Easy,Choice1,Choice2,Outcome,"
                 + "Choice1Sec,Choice2AfterReward1Sec,Choice1HarpSeconds,Choice2HarpSeconds,TrialEnd,"
-                + "PreTrialSec,OdorSec,GapSec,SpoutDelaySec,Odor1OnsetSec,Odor2OnsetSec,Odor2EndSec,Odor1OnPc,"
+                + "PreTrialSec,Odor1Sec,GapSec,SpoutDelaySec,Odor1OnsetSec,Odor2OnsetSec,Odor2EndSec,Odor1OnPc,"
                 + "ResponseSec,ItemTwoWindowSec,ConsumeSec,TimeoutSec,Reward1Ms,Reward2Ms,AutoWater1Ms,AutoWater2Ms,"
                 + "LicksToChoose,Licks2ToChoose,EasyFraction,RetractedPos,ExtendedPos,WaitPos,YPos,"
                 + "SideSequence,MaxRepeats,CorrectToSwitch,AntiBiasPLeft,SideRule,"
                 + "Odor1LicksL,Odor1LicksR,GapLicksL,GapLicksR,Odor2LicksL,Odor2LicksR,DelayLicksL,DelayLicksR,"
-                + "ResponseLicksL,ResponseLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides,Choice1FromOdor2Sec,EasyDrop2Sec");
+                + "ResponseLicksL,ResponseLicksR,SaveVideo,ValveScaleL,ValveScaleR,Sides,Choice1FromOdor2Sec,EasyDrop2Sec,EasyReward2,Odor2Sec,SpoutFromOdor2StartSec");
             log.Flush();
             eventLog = new StreamWriter(Path.Combine(dir, "odorseq_events" + stamp + ".csv"));
             eventLog.WriteLine("HarpSeconds,Trial,Valve,State,PcTime");
@@ -709,7 +749,7 @@ public class OdorSequenceTask
             bool o = trialMode == ModeOdorSeq;
             // Odor onsets relative to the spout command (negative = before it).
             double onset1 = -trialSpoutAfterOdor1Sec;
-            double onset2 = onset1 + trialOdorSec + trialGapSec;
+            double onset2 = onset1 + trialOdor1Sec + trialGapSec;
             Func<double, string, string> num = (x, f) => double.IsNaN(x) ? "" : x.ToString(f, ci);
             log.WriteLine(string.Join(",", new[]
             {
@@ -729,12 +769,12 @@ public class OdorSequenceTask
                 num(harp2, "0.000000"),
                 DateTime.Now.ToString("HH:mm:ss.fff", ci),
                 p.PreTrialSeconds.ToString("0.###", ci),
-                o ? trialOdorSec.ToString("0.###", ci) : "",
+                o ? trialOdor1Sec.ToString("0.###", ci) : "",
                 o ? trialGapSec.ToString("0.###", ci) : "",
                 o ? trialDelaySec.ToString("0.###", ci) : "",
                 o ? onset1.ToString("0.###", ci) : "",
                 o ? onset2.ToString("0.###", ci) : "",
-                o ? (onset2 + trialOdorSec).ToString("0.###", ci) : "",
+                o ? (onset2 + trialOdor2Sec).ToString("0.###", ci) : "",
                 o && odor1Started ? odor1OnPc.ToString("HH:mm:ss.fff", ci) : "",
                 p.ResponseWindowSeconds.ToString("0.###", ci),
                 p.ItemTwoWindowSeconds.ToString("0.###", ci),
@@ -771,7 +811,10 @@ public class OdorSequenceTask
                 RigValves.Scale(1).ToString("0.###", ci),
                 RigSides.Convention,
                 num(trialChoice1FromOdor2, "0.000"),   // PC clock, valve command to choice; blank if before odor 2
-                p.EasyDrop2Seconds.ToString("0.###", ci)
+                p.EasyDrop2Seconds.ToString("0.###", ci),
+                p.EasyReward2 ? "1" : "0",
+                o ? trialOdor2Sec.ToString("0.###", ci) : "",
+                o ? (trialDelaySec + trialOdor2Sec).ToString("0.###", ci) : ""
             }));
             log.Flush();
         }
@@ -1025,16 +1068,18 @@ public class OdorSequenceTask
             return side;
         }
 
-        // Odor 1 starts now; the spout command comes odor + gap + odor + delay later, where the delay
-        // is never below -odor (the spouts never move before odor 2 starts). Fixed here for this trial.
+        // Odor 1 starts now; the spout command comes odor1 + gap + odor2 + delay later, where the delay
+        // is never below -(odor1 + gap + odor2) (never before odor 1 starts). Fixed here for this trial.
         void GoTimeline()
         {
-            trialOdorSec = Math.Max(0, p.OdorSeconds);
+            trialOdor1Sec = Math.Max(0, p.Odor1Seconds);
+            trialOdor2Sec = Math.Max(0, p.Odor2Seconds);
             trialGapSec = Math.Max(0, p.GapSeconds);
             // Earliest = spouts move as odor 1 starts. Since 2026-12-11 (user) the spouts may come in
             // before odor 2, so odor 2 seems to follow the first response (it is still on a fixed timer).
-            trialDelaySec = Math.Max(p.SpoutDelaySeconds, -(2 * trialOdorSec + trialGapSec));
-            trialSpoutAfterOdor1Sec = trialOdorSec + trialGapSec + trialOdorSec + trialDelaySec;
+            // trialDelaySec stays measured from odor 2's END (log column SpoutDelaySec); the setting is from its start.
+            trialDelaySec = Math.Max(p.SpoutAfterOdor2StartSeconds, -(trialOdor1Sec + trialGapSec)) - trialOdor2Sec;
+            trialSpoutAfterOdor1Sec = trialOdor1Sec + trialGapSec + trialOdor2Sec + trialDelaySec;
             phase = PhaseWait;
             ToWait();
             StartOdor1();
@@ -1056,7 +1101,7 @@ public class OdorSequenceTask
             state = string.Format(CultureInfo.InvariantCulture, "Odor 1 ({0}) on   |   trial {1}{2}", SideNames[side1],
                 SideNames[side1] + SideNames[side2], easy ? " (easy)" : "");
             UpdateWindow();
-            OdorAfter(trialOdorSec, EndOdor1);
+            OdorAfter(trialOdor1Sec, EndOdor1);
         }
 
         void EndOdor1()
@@ -1081,7 +1126,7 @@ public class OdorSequenceTask
             SetOdor(side2, true);
             if (phase == PhaseWait) state = "Odor 2 (" + SideNames[side2] + ") on";
             UpdateWindow();
-            OdorAfter(trialOdorSec, EndOdor2);
+            OdorAfter(trialOdor2Sec, EndOdor2);
         }
 
         void EndOdor2()
@@ -1169,7 +1214,14 @@ public class OdorSequenceTask
                 {
                     Valve(side1, p.Reward1Ms);
                     blockCorrect++;
-                    if (easy)
+                    if (easy && !p.EasyReward2)
+                    {
+                        // second drop switched off (EasyReward2): one drop, Correct (the pre-2026-12-17 rule)
+                        Finish(OutcomeCorrect, "Correct", side1);
+                        state = "Consume";
+                        After(p.ConsumeSeconds, GoPreTrial);
+                    }
+                    else if (easy)
                     {
                         // wait for the second drop's lick on the same port (see the top of Lick)
                         reward1Time = DateTime.Now;
@@ -1379,10 +1431,12 @@ public class OdorSequenceTask
         readonly Button goRetracted, goExtended, goWait;
         readonly TextBox mouseBox, weightBeforeBox, weightAfterBox;
         readonly Label weightInfo, timingInfo;
+        readonly TimingDiagram timingDiagram;
         readonly NumericUpDown reward1Box, reward2Box, autoWaterBox;
         readonly ComboBox modeBox, sideBox;
-        readonly NumericUpDown preTrialBox, odorBox, gapBox, delayBox, responseBox, item2Box, consumeBox, timeoutBox;
+        readonly NumericUpDown preTrialBox, odor1Box, odor2Box, reachBox, gapBox, delayBox, responseBox, item2Box, consumeBox, timeoutBox;
         readonly NumericUpDown licks1Box, licks2Box, easyBox, easyDrop2Box;
+        readonly CheckBox easyRew2Check;
         readonly NumericUpDown repeatsBox, switchBox;
         readonly TrialPlot plot;
         bool closingFromTask;
@@ -1412,7 +1466,7 @@ public class OdorSequenceTask
             this.session = session;
             var p = session.P;
             Text = "Odor sequence task";
-            ClientSize = new Size(1000, 840);
+            ClientSize = new Size(1000, 944);
             StartPosition = FormStartPosition.Manual;
             Location = new Point(80, 60);
             Font = new Font("Segoe UI", 10f);
@@ -1509,13 +1563,15 @@ public class OdorSequenceTask
             }
             weightRow.Controls.AddRange(new Control[] { MakeLabel("Weight before (g)"), weightBeforeBox, MakeLabel("     after (g)"), weightAfterBox, weightInfo });
 
-            var epochRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
+            var epochRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 74, Padding = new Padding(8, 6, 8, 0) };
             preTrialBox = MakeSecondsBox(p.PreTrialSeconds);
-            odorBox = MakeSecondsBox(p.OdorSeconds);
+            odor1Box = MakeSecondsBox(p.Odor1Seconds);
+            odor2Box = MakeSecondsBox(p.Odor2Seconds);
+            reachBox = MakeSecondsBox(p.SpoutReachSeconds);
             gapBox = MakeSecondsBox(p.GapSeconds);
             delayBox = MakeSecondsBox(0);
-            delayBox.Minimum = -120;   // negative = spouts start moving during odor 2
-            delayBox.Value = (decimal)Math.Max(-120, Math.Min(120, p.SpoutDelaySeconds));
+            delayBox.Minimum = -120;   // negative = spouts start moving before odor 2 starts
+            delayBox.Value = (decimal)Math.Max(-120, Math.Min(120, p.SpoutAfterOdor2StartSeconds));
             responseBox = MakeSecondsBox(p.ResponseWindowSeconds);
             item2Box = MakeSecondsBox(p.ItemTwoWindowSeconds);
             consumeBox = MakeSecondsBox(p.ConsumeSeconds);
@@ -1523,29 +1579,37 @@ public class OdorSequenceTask
             EventHandler applyTiming = delegate
             {
                 ShowTimingInfo();
-                if (!loading) session.SetTiming((double)preTrialBox.Value, (double)odorBox.Value, (double)gapBox.Value, (double)delayBox.Value,
+                if (!loading) session.SetTiming((double)preTrialBox.Value, (double)odor1Box.Value, (double)odor2Box.Value, (double)gapBox.Value, (double)delayBox.Value, (double)reachBox.Value,
                                                 (double)responseBox.Value, (double)item2Box.Value, (double)consumeBox.Value, (double)timeoutBox.Value);
             };
-            foreach (var b in new[] { preTrialBox, odorBox, gapBox, delayBox, responseBox, item2Box, consumeBox, timeoutBox })
+            foreach (var b in new[] { preTrialBox, odor1Box, odor2Box, reachBox, gapBox, delayBox, responseBox, item2Box, consumeBox, timeoutBox })
                 b.ValueChanged += applyTiming;
             epochRow.Controls.AddRange(new Control[]
             {
                 MakeLabel("Pre-trial (s)"), preTrialBox,
-                MakeLabel("   Each odor (s)"), odorBox,
-                MakeLabel("   Gap odor 1 end -> odor 2 start (s)"), gapBox,
-                MakeLabel("   Spouts move after odor 2 ends (s)"), delayBox
+                MakeLabel("   Odor 1 (s)"), odor1Box,
+                MakeLabel("  Gap (s)"), gapBox,
+                MakeLabel("  Odor 2 (s)"), odor2Box,
+                MakeLabel("   Spouts move after odor 2 STARTS (s)"), delayBox,
+                MakeLabel("  reach (est., s)"), reachBox
             });
+            epochRow.SetFlowBreak(odor2Box, true);
 
-            var timingRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(8, 2, 8, 0) };
+            var timingRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 104, Padding = new Padding(8, 2, 8, 0), FlowDirection = FlowDirection.TopDown, WrapContents = false };
             timingInfo = new Label { AutoSize = true, Margin = new Padding(4, 4, 0, 0), ForeColor = Color.FromArgb(9, 105, 218) };
+            timingDiagram = new TimingDiagram { Width = 970, Height = 72, Margin = new Padding(4, 2, 0, 0) };
             timingRow.Controls.Add(timingInfo);
+            timingRow.Controls.Add(timingDiagram);
 
             var choiceRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
             licks1Box = new NumericUpDown { Minimum = 1, Maximum = 20, Width = 55, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(1, Math.Min(20, p.LicksToChoose)) };
             licks2Box = new NumericUpDown { Minimum = 1, Maximum = 20, Width = 55, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(1, Math.Min(20, p.Licks2ToChoose)) };
             easyBox = new NumericUpDown { Minimum = 0, Maximum = 1, Increment = 0.05m, DecimalPlaces = 2, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = (decimal)Math.Max(0, Math.Min(1, p.EasyFraction)) };
             easyDrop2Box = new NumericUpDown { Minimum = 0, Maximum = 5, Increment = 0.01m, DecimalPlaces = 3, Width = 65, Margin = new Padding(4, 4, 4, 0), Value = (decimal)Math.Max(0, Math.Min(5, p.EasyDrop2Seconds)) };
-            EventHandler applyChoice = delegate { if (!loading) session.SetChoice((int)licks1Box.Value, (int)licks2Box.Value, (double)easyBox.Value, (double)easyDrop2Box.Value); };
+            easyRew2Check = new CheckBox { Text = "Easy 2nd drop", AutoSize = true, Checked = p.EasyReward2, Margin = new Padding(16, 9, 4, 0) };
+            easyDrop2Box.Enabled = p.EasyReward2;
+            EventHandler applyChoice = delegate { easyDrop2Box.Enabled = easyRew2Check.Checked; if (!loading) session.SetChoice((int)licks1Box.Value, (int)licks2Box.Value, (double)easyBox.Value, (double)easyDrop2Box.Value, easyRew2Check.Checked); };
+            easyRew2Check.CheckedChanged += applyChoice;
             easyDrop2Box.ValueChanged += applyChoice;
             licks1Box.ValueChanged += applyChoice;
             licks2Box.ValueChanged += applyChoice;
@@ -1570,7 +1634,7 @@ public class OdorSequenceTask
             };
             easyBox.ValueChanged += showMix;
             showMix(null, EventArgs.Empty);
-            mixRow.Controls.AddRange(new Control[] { MakeLabel("Easy share (0 = all hard, 1 = all easy)"), easyBox, MakeLabel("   Easy 2nd drop: same-port lick after (s)"), easyDrop2Box, mixInfo });
+            mixRow.Controls.AddRange(new Control[] { MakeLabel("Easy share (0 = all hard, 1 = all easy)"), easyBox, easyRew2Check, MakeLabel("same-port lick after (s)"), easyDrop2Box, mixInfo });
 
             var outcomeRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
             outcomeRow.Controls.AddRange(new Control[]
@@ -1620,23 +1684,20 @@ public class OdorSequenceTask
 
         void ShowTimingInfo()
         {
-            decimal odor = odorBox.Value, gap = gapBox.Value, delay = delayBox.Value;
+            if (timingDiagram == null) return;
+            double odor1 = (double)odor1Box.Value, odor2 = (double)odor2Box.Value, gap = (double)gapBox.Value;
+            double delay = (double)delayBox.Value, reach = (double)reachBox.Value;
             var ci = CultureInfo.InvariantCulture;
-            string text = string.Format(ci, "Odor 1 {0:0.##} s, {1:0.##} s gap, odor 2 {0:0.##} s; ", odor, gap);
-            if (delay > 0) text += string.Format(ci, "then {0:0.##} s with no odor, then the spouts move in.", delay);
-            else if (delay == 0) text += "then the spouts move in right away.";
-            else if (-delay < odor) text += string.Format(ci, "spouts move in {0:0.##} s into odor 2 (odor 2 stays on {1:0.##} s more).", odor + delay, -delay);
-            else if (-delay == odor) text += "spouts move in as odor 2 starts.";
-            else
-            {
-                decimal earliest = 2 * odor + gap;
-                decimal before2 = Math.Min(-delay, earliest) - odor;   // seconds the spouts lead odor 2's start
-                text = string.Format(ci, "Odor 1 {0:0.##} s, {1:0.##} s gap, odor 2 {0:0.##} s; spouts move in {2:0.##} s BEFORE odor 2 starts{3}.",
-                    odor, gap, before2, -delay > earliest ? " (earliest = at odor 1 start)" : "");
-            }
+            double start2 = odor1 + gap, end2 = start2 + odor2;
+            double move = start2 + Math.Max(delay, -start2), inReach = move + reach;   // s from odor 1 onset; never before odor 1 starts
+            string text = string.Format(ci, "Odor 1 {0:0.##} s, gap {1:0.##} s, odor 2 {2:0.##} s. Spouts move at {3:0.##} s{4}, in reach ~{5:0.##} s (from odor 1 onset). ",
+                odor1, gap, odor2, move, delay < -start2 ? " (earliest = odor 1 start)" : "", inReach);
+            double margin = inReach - end2;
+            text += margin >= 0 ? string.Format(ci, "Odor 2 is off {0:0.##} s before the spouts reach.", margin)
+                                : string.Format(ci, "Odor 2 is still on for {0:0.##} s after the spouts reach.", -margin);
             timingInfo.Text = text;
+            timingDiagram.SetTimes(odor1, gap, odor2, move, inReach);
         }
-
         void ShowOdor(bool l, bool r)
         {
             StyleOdor(odorLButton, "Odor L", l);
@@ -1672,9 +1733,11 @@ public class OdorSequenceTask
             autoWaterBox.Value = Math.Max(0, Math.Min(1000, p.AutoWaterMs));
             modeBox.SelectedIndex = session.Mode;
             preTrialBox.Value = Sec(p.PreTrialSeconds, 0);
-            odorBox.Value = Sec(p.OdorSeconds, 0);
+            odor1Box.Value = Sec(p.Odor1Seconds, 0);
+            odor2Box.Value = Sec(p.Odor2Seconds, 0);
+            reachBox.Value = Sec(p.SpoutReachSeconds, 0);
             gapBox.Value = Sec(p.GapSeconds, 0);
-            delayBox.Value = Sec(p.SpoutDelaySeconds, -120);
+            delayBox.Value = Sec(p.SpoutAfterOdor2StartSeconds, -120);
             responseBox.Value = Sec(p.ResponseWindowSeconds, 0);
             item2Box.Value = Sec(p.ItemTwoWindowSeconds, 0);
             consumeBox.Value = Sec(p.ConsumeSeconds, 0);
@@ -1683,6 +1746,8 @@ public class OdorSequenceTask
             licks2Box.Value = Math.Max(1, Math.Min(20, p.Licks2ToChoose));
             easyBox.Value = (decimal)Math.Max(0, Math.Min(1, p.EasyFraction));
             easyDrop2Box.Value = (decimal)Math.Max(0, Math.Min(5, p.EasyDrop2Seconds));
+            easyRew2Check.Checked = p.EasyReward2;
+            easyDrop2Box.Enabled = p.EasyReward2;
             sideBox.SelectedIndex = (int)p.SideSequence;
             repeatsBox.Value = Math.Max(1, Math.Min(50, p.MaxRepeats));
             switchBox.Value = Math.Max(0, Math.Min(50, p.CorrectToSwitch));
@@ -1823,6 +1888,83 @@ public class OdorSequenceTask
     // Last 50 trials, one row per trial type (LR, RL, LL, RR) with that type's first-port-right %
     // (session and last 10) at the right. Circle = hard, square = easy.
     // Green = correct, orange = first only, red X = wrong, grey dot = miss.
+    // Trial timeline sketch for the window (2026-12-21, user): odor 1, gap, odor 2, the spout
+    // command and the estimated time the spouts are in reach, redrawn as the timing boxes change.
+    internal class TimingDiagram : Control
+    {
+        double odor1, gap, odor2, move, reach;
+
+        public TimingDiagram()
+        {
+            DoubleBuffered = true;
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 8.5f);
+        }
+
+        public void SetTimes(double odor1, double gap, double odor2, double move, double reach)
+        {
+            this.odor1 = odor1; this.gap = gap; this.odor2 = odor2; this.move = move; this.reach = reach;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            double end2 = odor1 + gap + odor2;
+            double tMax = Math.Max(end2, reach) + 0.6, tMin = -0.3;
+            float x0 = 150, x1 = Width - 12;
+            Func<double, float> X = t => (float)(x0 + (t - tMin) / (tMax - tMin) * (x1 - x0));
+            var grey = new SolidBrush(Color.FromArgb(110, 110, 110));
+            const float yOdor = 4, yS = 26, hRow = 18, yAxis = 50;
+            g.DrawString("Odors", Font, grey, 4, yOdor + 2);
+            g.DrawString("Spouts", Font, grey, 4, yS + 2);
+
+            // odors
+            var c1 = Color.FromArgb(130, 90, 200); var c2 = Color.FromArgb(40, 150, 110);
+            FillBar(g, X(0), X(odor1), yOdor, hRow, c1, string.Format(CultureInfo.InvariantCulture, "Odor 1  {0:0.##} s", odor1));
+            FillBar(g, X(odor1 + gap), X(end2), yOdor, hRow, c2, string.Format(CultureInfo.InvariantCulture, "Odor 2  {0:0.##} s", odor2));
+
+            // spouts: out of reach, moving (command -> est. reach), in reach
+            using (var b = new SolidBrush(Color.FromArgb(225, 225, 225))) g.FillRectangle(b, X(tMin), yS, X(move) - X(tMin), hRow);
+            using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new PointF(X(move) - 1, 0), new PointF(X(reach) + 1, 0),
+                Color.FromArgb(225, 225, 225), Color.FromArgb(240, 150, 40)))
+                g.FillRectangle(b, X(move), yS, Math.Max(1, X(reach) - X(move)), hRow);
+            using (var b = new SolidBrush(Color.FromArgb(240, 150, 40))) g.FillRectangle(b, X(reach), yS, X(tMax) - X(reach), hRow);
+            g.DrawString("out of reach", Font, grey, X(tMin) + 3, yS + 2);
+            using (var pen = new Pen(Color.Black, 1.5f)) g.DrawLine(pen, X(move), yS - 2, X(move), yS + hRow + 2);
+            using (var pen = new Pen(Color.FromArgb(200, 60, 40), 1.5f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                g.DrawLine(pen, X(reach), yOdor - 2, X(reach), yS + hRow + 2);
+            var lbl = "in reach (est.)";
+            g.DrawString(lbl, Font, Brushes.White, X(reach) + 3, yS + 2);
+            var mv = "move";
+            var sz = g.MeasureString(mv, Font);
+            if (X(move) - sz.Width - 2 > X(tMin) + 75) g.DrawString(mv, Font, Brushes.Black, X(move) - sz.Width - 2, yS + 2);
+
+            // axis: s from odor 1 onset
+            using (var pen = new Pen(Color.FromArgb(150, 150, 150))) g.DrawLine(pen, X(tMin), yAxis, X(tMax), yAxis);
+            double step = tMax - tMin > 8 ? 1 : 0.5;
+            for (double t = 0; t <= tMax + 1e-9; t += step)
+            {
+                g.DrawLine(Pens.Gray, X(t), yAxis, X(t), yAxis + 4);
+                if (Math.Abs(t - Math.Round(t)) < 1e-9)
+                {
+                    var s = t.ToString("0", CultureInfo.InvariantCulture);
+                    var w = g.MeasureString(s, Font).Width;
+                    g.DrawString(s, Font, grey, X(t) - w / 2, yAxis + 4);
+                }
+            }
+            g.DrawString("s from odor 1 onset", Font, grey, 4, yAxis + 2);
+        }
+
+        void FillBar(Graphics g, float xa, float xb, float y, float h, Color c, string label)
+        {
+            if (xb <= xa) return;
+            using (var b = new SolidBrush(c)) g.FillRectangle(b, xa, y, xb - xa, h);
+            var sz = g.MeasureString(label, Font);
+            if (sz.Width + 6 < xb - xa) g.DrawString(label, Font, Brushes.White, xa + 3, y + 2);
+        }
+    }
     internal class TrialPlot : Control
     {
         const int Window = 50;

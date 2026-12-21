@@ -32,9 +32,11 @@
           <p1:WaitPosition>0</p1:WaitPosition>
           <p1:YPosition>1070</p1:YPosition>
           <p1:PreTrialSeconds>2</p1:PreTrialSeconds>
-          <p1:OdorSeconds>2</p1:OdorSeconds>
+          <p1:Odor1Seconds>2</p1:Odor1Seconds>
+          <p1:Odor2Seconds>2</p1:Odor2Seconds>
+          <p1:SpoutReachSeconds>0.55</p1:SpoutReachSeconds>
           <p1:GapSeconds>1</p1:GapSeconds>
-          <p1:SpoutDelaySeconds>-0.5</p1:SpoutDelaySeconds>
+          <p1:SpoutAfterOdor2StartSeconds>1.5</p1:SpoutAfterOdor2StartSeconds>
           <p1:ResponseWindowSeconds>15</p1:ResponseWindowSeconds>
           <p1:ItemTwoWindowSeconds>5</p1:ItemTwoWindowSeconds>
           <p1:ConsumeSeconds>2</p1:ConsumeSeconds>
