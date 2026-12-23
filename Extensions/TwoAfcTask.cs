@@ -39,8 +39,8 @@
 // Trials only run after Start is pressed. Stop aborts the current trial and retracts the spout.
 // The window is drawn with plain Windows Forms (no OpenGL), so it works without a GPU driver.
 //
-// Hardware mapping: Left = Harp Port 0 (DIPort0 / SupplyPort0),
-//                   Right = Harp Port 1 (DIPort1 / SupplyPort1),
+// Hardware mapping: L / R are the MOUSE's sides (since 2026-12-03; see RigSides.cs):
+//                   Left = Harp Port 1 (DIPort1 / SupplyPort1), Right = Harp Port 0 (DIPort0 / SupplyPort0),
 //                   spout servo = DO2 (ServoMotor2), Y / medial-lateral servo = DO3 (ServoMotor3).
 //   The Y motor sits at YPosition (per mouse); it moves when the board starts, when a mouse is
 //   loaded, and whenever the Y box is changed (even mid-trial). The trial sequence never moves it.
@@ -201,7 +201,7 @@ public class TwoAfcTask
     }
 
     [Category("Trials")]
-    [Description("Blocks mode only. 0 = blocks of MaxRepeats trials. N > 0 = stay on a side until the mouse has N correct trials there, then switch (wrong trials and misses repeat the side).")]
+    [Description("Blocks mode only. 0 = blocks of exactly MaxRepeats trials. N > 0 = a block lasts at least MaxRepeats trials AND until the mouse has N correct trials on that side (wrong trials and misses keep the side).")]
     public int CorrectToSwitch { get; set; }
 
     [Browsable(false)]
@@ -377,7 +377,7 @@ public class TwoAfcTask
                 Path.GetFileNameWithoutExtension(name) + "_" + id + DateTime.Now.ToString("_yyyy-MM-dd_HH-mm-ss") + Path.GetExtension(name));
             log = new StreamWriter(path);
             logMouse = id;
-            log.WriteLine("Trial,MouseID,Mode,SampleSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialStart,RetractedPos,ExtendedPos,SmallDropMs,BigDropMs,SampleSec,DelaySec,ResponseSec,SideSequence,MaxRepeats,CorrectToSwitch,SampleLicksL,SampleLicksR,FirstSampleLickSec,DelayLicksL,DelayLicksR,TimeoutSec,PreTrialSec,ConsumeSec,RequireSampleLick,SampleActualSec,YPos,MinSampleLicks,PreSampleSec,SaveVideo,AntiBiasPLeft,SideRule,DelayPos,ValveScaleL,ValveScaleR");
+            log.WriteLine("Trial,MouseID,Mode,SampleSide,Choice,Outcome,ResponseTimeSec,ChoiceHarpSeconds,TrialStart,RetractedPos,ExtendedPos,SmallDropMs,BigDropMs,SampleSec,DelaySec,ResponseSec,SideSequence,MaxRepeats,CorrectToSwitch,SampleLicksL,SampleLicksR,FirstSampleLickSec,DelayLicksL,DelayLicksR,TimeoutSec,PreTrialSec,ConsumeSec,RequireSampleLick,SampleActualSec,YPos,MinSampleLicks,PreSampleSec,SaveVideo,AntiBiasPLeft,SideRule,DelayPos,ValveScaleL,ValveScaleR,Sides");
             log.Flush();
         }
 
@@ -823,8 +823,8 @@ public class TwoAfcTask
                 }
                 var onsets = current & ~previous;
                 previous = current;
-                bool lickL = (onsets & DigitalInputs.DIPort0) != 0;
-                bool lickR = (onsets & DigitalInputs.DIPort1) != 0;
+                bool lickL = (onsets & RigSides.Lick(RigSides.Left)) != 0;
+                bool lickR = (onsets & RigSides.Lick(RigSides.Right)) != 0;
                 if (lickL) licksL++;
                 if (lickR) licksR++;
                 if (running && phase == PhaseSample)
@@ -853,8 +853,8 @@ public class TwoAfcTask
                 if (!running || state != "Response") return;
 
                 int choice = -1;
-                if ((onsets & DigitalInputs.DIPort0) != 0) choice = Left;
-                else if ((onsets & DigitalInputs.DIPort1) != 0) choice = Right;
+                if (lickL) choice = Left;
+                else if (lickR) choice = Right;
                 if (choice >= 0) EndResponse(choice, input.Seconds);
             }
         }
@@ -897,7 +897,7 @@ public class TwoAfcTask
         }
 
         // Picks the next sample side, never more than MaxRepeats of the same side in a row.
-        // Blocks with CorrectToSwitch > 0: stay on the side until it has that many correct trials.
+        // Blocks with CorrectToSwitch > 0: stay on the side for at least MaxRepeats trials and until it has that many correct trials.
         // AntiBias: see TwoAfcTask.AntiBiasSide.
         int ChooseSide()
         {
@@ -911,7 +911,8 @@ public class TwoAfcTask
                 sidePLeft = pl; sideReason = why;
             }
             else if (p.SideSequence == SideSequenceMode.Blocks && p.CorrectToSwitch > 0)
-                side = lastSide < 0 ? random.Next(2) : blockCorrect >= p.CorrectToSwitch ? 1 - lastSide : lastSide;
+                side = lastSide < 0 ? random.Next(2)
+                     : blockCorrect >= p.CorrectToSwitch && runLength >= max ? 1 - lastSide : lastSide;   // at least MaxRepeats trials AND CorrectToSwitch correct
             else if (runLength >= max) side = 1 - lastSide;                  // run is full: switch
             else if (p.SideSequence == SideSequenceMode.Blocks && runLength > 0) side = lastSide;  // fill the block
             else side = random.Next(2);
@@ -1072,7 +1073,8 @@ public class TwoAfcTask
                 sideReason,
                 EffectiveDelayPosition.ToString(ci),
                 RigValves.Scale(0).ToString("0.###", ci),
-                RigValves.Scale(1).ToString("0.###", ci)
+                RigValves.Scale(1).ToString("0.###", ci),
+                RigSides.Convention
             }));
             log.Flush();
         }
@@ -1093,7 +1095,7 @@ public class TwoAfcTask
             string recent = recentN > 0 ? (100.0 * recentC / recentN).ToString("0") + "%" : "-";
             string block = "";
             if (p.SideSequence == SideSequenceMode.Blocks && p.CorrectToSwitch > 0 && lastSide >= 0)
-                block = string.Format("   |   Block {0}: {1}/{2} correct", SideNames[lastSide], blockCorrect, p.CorrectToSwitch);
+                block = string.Format("   |   Block {0}: trial {1} (min {2}), {3}/{4} correct", SideNames[lastSide], runLength, Math.Max(1, p.MaxRepeats), blockCorrect, p.CorrectToSwitch);
             else if (p.SideSequence == SideSequenceMode.AntiBias && !double.IsNaN(sidePLeft))
                 block = string.Format(CultureInfo.InvariantCulture, "   |   Anti-bias P(L) {0:0.00}, side by {1}", sidePLeft, sideReason);
             string status = string.Format(
@@ -1125,25 +1127,20 @@ public class TwoAfcTask
             Send(ServoMotor2Pulse.FromPayload(MessageType.Write, (ushort)pulse));
         }
 
+        YServoHold yHold;
+
         void MoveY()
         {
-            Send(ServoMotor3Pulse.FromPayload(MessageType.Write, (ushort)p.YPosition));
+            if (yHold == null) yHold = new YServoHold(Send, gate);
+            yHold.Move(p.YPosition);   // pulses switch off after YServoHold.HoldSeconds
         }
 
         void Valve(int side, int ms)
         {
-            ms = RigValves.Ms(side == Left ? 0 : 1, ms);   // per-rig L/R valve scale
+            ms = RigValves.Ms(side, ms);   // per-rig L/R valve scale (by side)
             if (ms <= 0) return;
-            if (side == Left)
-            {
-                Send(PulseSupplyPort0.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort0));
-            }
-            else
-            {
-                Send(PulseSupplyPort1.FromPayload(MessageType.Write, (ushort)ms));
-                Send(OutputSet.FromPayload(MessageType.Write, DigitalOutputs.SupplyPort1));
-            }
+            Send(RigSides.WaterPulse(side, (ushort)ms));   // side -> port: see RigSides.cs
+            Send(OutputSet.FromPayload(MessageType.Write, RigSides.Water(side)));
         }
 
         void Send(HarpMessage message)
@@ -1157,6 +1154,7 @@ public class TwoAfcTask
             {
                 if (disposed) return;
                 disposed = true;
+                if (yHold != null) yHold.Dispose();
                 timer.Dispose();
                 if (log != null) log.Dispose();
             }

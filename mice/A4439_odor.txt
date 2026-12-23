@@ -1,0 +1,17 @@
+# odor 2AFC settings (task_odor_2afc.bonsai)
+RetractedPosition=1650
+ExtendedPosition=1900
+WaitPosition=0   # spouts during odor + delay; 0 = fully retracted
+YPosition=1095   # medial-lateral motor (DO3)
+RewardDropMs=80
+AutoWaterMs=0   # free drop on the correct spout at odor start; 0 = off
+Mode=0   # 0 = odor 2AFC, 1 = lick for water
+PreTrialSeconds=1
+OdorSeconds=1.5
+SpoutDelaySeconds=-1   # odor end -> spouts told to move in; 0 = right after odor, + = delay, - = overlap
+ResponseWindowSeconds=15
+ConsumeSeconds=2
+TimeoutSeconds=1
+MaxRepeats=3
+SideSequence=2   # 0 = random, 1 = blocks, 2 = anti-bias
+CorrectToSwitch=3   # blocks only; 0 = off
