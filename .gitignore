@@ -22,3 +22,6 @@ mice/test*.txt
 
 # Remote-control files written while a task runs (OrderTask)
 control/
+
+# Weekly rig readings, one file per rig (Extensions/RigMetadata.cs)
+rig_metadata.json*
