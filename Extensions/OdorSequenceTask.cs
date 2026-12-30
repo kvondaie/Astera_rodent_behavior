@@ -1513,7 +1513,7 @@ public class OdorSequenceTask
             this.session = session;
             var p = session.P;
             Text = "Odor sequence task";
-            ClientSize = new Size(1340, 944);
+            ClientSize = new Size(938, 944);   // width the user keeps it at on the rig (2026-12-30)
             StartPosition = FormStartPosition.Manual;
             Location = new Point(80, 60);
             Font = new Font("Segoe UI", 10f);
@@ -1524,7 +1524,7 @@ public class OdorSequenceTask
             stopButton = MakeButton("Stop", Color.FromArgb(207, 34, 46));
             var waterL = MakeButton("Water L", Color.FromArgb(9, 105, 218));
             var waterR = MakeButton("Water R", Color.FromArgb(9, 105, 218));
-            startButton.Click += delegate { session.StartTrials(); };
+            startButton.Click += delegate { if (RigMetadata.PromptIfDue(this)) session.StartTrials(); };   // weekly pressure / flow / filter readings
             stopButton.Click += delegate { session.StopTrials(); };
             waterL.Click += delegate { session.ManualWater(0); };
             waterR.Click += delegate { session.ManualWater(1); };
@@ -1644,9 +1644,10 @@ public class OdorSequenceTask
 
             var timingRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 104, Padding = new Padding(8, 2, 8, 0), FlowDirection = FlowDirection.TopDown, WrapContents = false };
             timingInfo = new Label { AutoSize = true, Margin = new Padding(4, 4, 0, 0), ForeColor = Color.FromArgb(9, 105, 218) };
-            timingDiagram = new TimingDiagram { Width = 970, Height = 72, Margin = new Padding(4, 2, 0, 0) };
+            timingDiagram = new TimingDiagram { Width = 900, Height = 72, Margin = new Padding(4, 2, 0, 0) };
             timingRow.Controls.Add(timingInfo);
             timingRow.Controls.Add(timingDiagram);
+            timingRow.Resize += (s, e) => { timingDiagram.Width = Math.Max(500, timingRow.ClientSize.Width - 24); timingDiagram.Invalidate(); };
 
             var choiceRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(8, 6, 8, 0) };
             licks1Box = new NumericUpDown { Minimum = 1, Maximum = 20, Width = 55, Margin = new Padding(4, 4, 4, 0), Value = Math.Max(1, Math.Min(20, p.LicksToChoose)) };
@@ -2178,7 +2179,7 @@ public class OdorSequenceTask
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            int left = 50, right = 240, top = 30, bottom = 40;
+            int left = 50, right = 200, top = 30, bottom = 40;
             var area = new Rectangle(left, top, Width - left - right, Height - top - bottom);
             if (area.Width < 50 || area.Height < 30) return;
             int lastTrial = results.Length > 0 ? results[results.Length - 1].Trial : 0;
@@ -2233,7 +2234,9 @@ public class OdorSequenceTask
                     g.DrawString(s, small, text, x - sz.Width / 2, area.Bottom + 6);
                 }
                 g.DrawString("Trial", small, text, area.Left + area.Width / 2 - 14, area.Bottom + 20);
-                g.DrawString("row = trial type (odor 1, odor 2)     green correct, orange first only, X wrong, • miss", small, text, area.Left, 6);
+                string legend = "row = trial type (odor 1, odor 2)     green correct, orange first only, X wrong, • miss";
+                if (g.MeasureString(legend, small).Width > area.Width) legend = "green correct, orange first only, X wrong, • miss";   // narrow window
+                g.DrawString(legend, small, text, area.Left, 6);
             }
             using (var green = new Pen(Color.FromArgb(46, 160, 67), 2.5f))
             using (var orange = new Pen(Color.FromArgb(230, 140, 20), 2.5f))
